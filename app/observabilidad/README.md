@@ -50,7 +50,7 @@ Expuestas por el instrumentor de system-metrics, p. ej.:
 - `process_runtime_cpython_cpu_time_seconds_total`
 - `process_runtime_cpython_memory_bytes` (label `type=rss`)
 
-Filtro habitual: `service_name="m4-g03"`. El dashboard las usa en los paneles **CPU proceso API** / **Memoria proceso API**. cAdvisor sigue en el compose (útil en Linux) pero no es la fuente de esos paneles.
+Filtro habitual: `service_name="m4-g03"`. El dashboard las usa en los paneles **CPU proceso API** / **Memoria proceso API** (memoria solo `type="rss"`).
 
 ## Cómo verificar todo (local)
 
@@ -147,5 +147,5 @@ python -m pytest tests/unitarios -q
 
 - No montar el volumen de logs sobre `/tpim4/app/logs`: pisa `logs_config.py`. Usar `LOG_DIR=/var/log/m4`.
 - Health (`/health/live`, `/health/ready`) está excluido de trazas HTTP a propósito.
-- Puertos del stack solo en loopback (`127.0.0.1`); cAdvisor en host usa `9181` por defecto (evita choque con Keycloak `8081`).
+- Puertos del stack solo en loopback (`127.0.0.1`).
 - Detalle del compose y puertos: ver [`deploy/observabilidad/README.md`](../../deploy/observabilidad/README.md).

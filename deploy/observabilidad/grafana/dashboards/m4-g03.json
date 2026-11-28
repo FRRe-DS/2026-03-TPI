@@ -126,7 +126,7 @@
       "type": "timeseries",
       "targets": [
         {
-          "expr": "process_runtime_cpython_memory_bytes{service_name=\"m4-g03\",type=\"rss\"} or process_runtime_cpython_memory_bytes{service_name=\"m4-g03\"} or process_memory_usage_bytes{service_name=\"m4-g03\"} or process_resident_memory_bytes{service_name=\"m4-g03\"}",
+          "expr": "process_runtime_cpython_memory_bytes{service_name=\"m4-g03\",type=\"rss\"}",
           "legendFormat": "rss",
           "refId": "A"
         }

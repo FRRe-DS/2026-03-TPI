@@ -90,21 +90,6 @@ services:
       - tempo
       - loki
 
-  cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.49.1
-    restart: unless-stopped
-    privileged: true
-    devices:
-      - /dev/kmsg
-    volumes:
-      - /:/rootfs:ro
-      - /var/run:/var/run:ro
-      - /sys:/sys:ro
-      - /var/lib/docker/:/var/lib/docker:ro
-    ports:
-      # 9181: evita choque con KEYCLOAK_PORT=8081
-      - "127.0.0.1:${CADVISOR_PORT:-9181}:8080"
-
 volumes:
   prometheus-data:
   tempo-data:

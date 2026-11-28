@@ -8,7 +8,3 @@ scrape_configs:
       - targets: ["otel-collector:8889"]
         labels:
           service: m4-g03
-
-  - job_name: cadvisor
-    static_configs:
-      - targets: ["cadvisor:8080"]

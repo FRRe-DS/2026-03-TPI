@@ -1,6 +1,6 @@
 # Observabilidad M4 (G03)
 
-Stack local: OpenTelemetry Collector, Prometheus, Tempo, Loki, Promtail, Grafana y cAdvisor.
+Stack local: OpenTelemetry Collector, Prometheus, Tempo, Loki, Promtail y Grafana.
 
 Código de instrumentación de la API: [`app/observabilidad/`](../../app/observabilidad/README.md).
 
@@ -38,7 +38,6 @@ Todos los `ports` del compose de observabilidad publican en `127.0.0.1` (no en `
 | Tempo       | http://127.0.0.1:3200       | `TEMPO_PORT` |
 | Loki        | http://127.0.0.1:3100       | `LOKI_PORT` |
 | OTLP HTTP   | http://127.0.0.1:4318       | — |
-| cAdvisor    | http://127.0.0.1:9181       | `CADVISOR_PORT` (default `9181`; evita choque con Keycloak `8081`) |
 
 Usuario Grafana: `admin` / valor de `GRAFANA_PASSWORD`. En la nube, entrar por túnel SSH.
 
@@ -58,12 +57,10 @@ En Prometheus: `m4_busqueda_cercanos_duracion_seconds_*`.
 
 ## CPU / memoria del proceso API
 
-Los paneles del dashboard usan métricas OTEL del proceso (no labels de cAdvisor, que en Docker Desktop Windows suelen faltar):
+Los paneles del dashboard usan métricas OTEL del proceso:
 
 - `process_runtime_cpython_cpu_time_seconds_total` (`service_name="m4-g03"`)
-- `process_runtime_cpython_memory_bytes` (`type="rss"`)
-
-cAdvisor permanece en el compose (métricas de contenedor en Linux); el puerto host por defecto es `9181`.
+- `process_runtime_cpython_memory_bytes{service_name="m4-g03",type="rss"}` (solo RSS; sin fallbacks a virtual)
 
 ## Fuera de alcance (hasta acuerdo explícito)
 
