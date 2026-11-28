@@ -136,3 +136,50 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  despliegue:
+    name: Desplegar en AWS
+    needs: [imagen]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: m4-g03-aws
+      cancel-in-progress: false
+    steps:
+      - name: Preparar conexion SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.AWS_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.AWS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/m4_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/m4_deploy ~/.ssh/known_hosts
+      - name: Actualizar imagen en EC2
+        env:
+          DEPLOY_HOST: ${{ vars.AWS_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.AWS_DEPLOY_USER }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          ssh -i ~/.ssh/m4_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes -o ConnectTimeout=20 "$DEPLOY_USER@$DEPLOY_HOST" \
+            "bash -s -- $COMMIT_SHA" <<'REMOTE'
+          set -euo pipefail
+          commit="$1"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          cd /home/ubuntu/2026-03-TPI
+          git fetch origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$commit" ]; then
+            echo "La rama main avanzo; se omite este despliegue antiguo."
+            exit 0
+          fi
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git checkout --detach "$commit"
+          bash deploy/desplegar-aws.sh "$commit"
+          REMOTE
