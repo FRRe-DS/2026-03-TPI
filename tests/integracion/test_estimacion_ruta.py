@@ -1,7 +1,9 @@
 from datetime import timezone
+from unittest.mock import AsyncMock
 
 import pytest
 
+from app import main
 from app.esquemas.esquemas import (
     FuenteInfo,
     QueryEstimacionRuta,
@@ -54,7 +56,11 @@ def test_moto_estima_eta_menor_y_vehiculo_puede_omitirse():
     assert resultado_moto.eta_minutos < resultado_auto.eta_minutos
 
 
-def test_endpoint_estimacion_devuelve_contrato_y_request_id(cliente_test):
+def test_endpoint_estimacion_devuelve_contrato_y_request_id(
+    cliente_test, monkeypatch
+):
+    publicar = AsyncMock(return_value=False)
+    monkeypatch.setattr(main, "publicar_evento", publicar)
     respuesta = cliente_test.get(
         "/api/v1/rutas/estimacion",
         params={
@@ -72,6 +78,13 @@ def test_endpoint_estimacion_devuelve_contrato_y_request_id(cliente_test):
     )
     assert respuesta.json()["eta_minutos"] == 290
     assert respuesta.headers["x-request-id"]
+    publicar.assert_awaited_once()
+    assert publicar.await_args.args[0] == "m4.ruta.estimada"
+    datos_evento = publicar.await_args.args[1]
+    assert datos_evento["origen"] == {"latitud": 0.0, "longitud": 0.0}
+    assert datos_evento["destino"] == {"latitud": 0.0, "longitud": 1.0}
+    assert datos_evento["fuente"] == "estimacion_local"
+    assert publicar.await_args.kwargs["trace_id"] == respuesta.headers["x-request-id"]
 
 
 def test_endpoint_rechaza_coordenadas_fuera_de_rango(cliente_test):

@@ -72,6 +72,20 @@ services: # palabra reservada que indica que todo lo de abajo identado dentro de
     networks:
       - global_network
 
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: m4rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - global_network
+
   api: #es el nombre del servicio que se despliega, es mas facil que quede predeterminado
     build: . # le dice donde tiene que buscar el dockerfile, en este caso en el directorio actual
     container_name: fastapi_m4 #nombre visual que tendra dentro de la terminal, es decir, si hacemos docker ps, 
@@ -82,6 +96,7 @@ services: # palabra reservada que indica que todo lo de abajo identado dentro de
       - m4db # debe ser igual al de la linea 6, es decir, el nombre del servicio de la db, no el nombre del contenedor
       - m4cache # Debe encender también la cache antes de arrancar FastAPI
       - keycloak-server
+      - rabbitmq
     volumes:
       - ./app:/tpim4/app #volumen que conecta el disco con el contenedor, es decir, si modificamos el codigo fuente en el disco, se vera reflejado en el contenedor
       - ./alembic:/tpim4/alembic            # Sincroniza la carpeta alembic para migraciones
@@ -95,6 +110,10 @@ services: # palabra reservada que indica que todo lo de abajo identado dentro de
       # Pasamos explícitamente las variables de red interna para que Python sepa dónde buscar la Redis cache
       - REDIS_HOST=${REDIS_HOST}
       - REDIS_PORT=${REDIS_PORT}
+      - RABBITMQ_URL=${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+      - RABBITMQ_EXCHANGE=${RABBITMQ_EXCHANGE:-eventos.dominio}
+      - RABBITMQ_COLA_ESTADO_OP=${RABBITMQ_COLA_ESTADO_OP:-m4.conductor.estado_operativo}
+      - RABBITMQ_ENABLED=${RABBITMQ_ENABLED:-true}
     networks:
       - global_network
 

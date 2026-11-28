@@ -7,7 +7,10 @@ Asi como la inyeccion de dependencias para la base de datos.
 Y codigo autoejecutable segun decoradores, los cuales responden a los endpoints de la API.
 ============================================================
 """
+import asyncio
 import logging,uuid,re
+import os
+from contextlib import asynccontextmanager
 from app.db.database_config import engine, Base #se importan para crear las tablas en la base de datos, y para poder realizar consultas a la bd
 from app.modelos import db_models #se importa models para que se ejecute el codigo de models.py y se creen las tablas en la base de datos
 from fastapi import FastAPI, Request, APIRouter, Depends, status, Response, Query
@@ -28,6 +31,16 @@ from app.seguridad.idempotenciaManager import verificar_idempotencia,guardar_res
 from app.seguridad.authManager import verificar_roles
 from app.seguridad.rate_limit_config import verificar_rate_limit
 from app.logs.logs_config import configurar_logging
+from app.mensajeria import rabbitmq_config
+from app.mensajeria.consumidor import (
+    cerrar_consumidor,
+    consumir_eventos_estado_operativo,
+)
+from app.mensajeria.publicador import (
+    cerrar_publicador,
+    iniciar_publicador,
+    publicar_evento,
+)
 
 configurar_logging()
 logger = logging.getLogger(__name__)
@@ -38,11 +51,34 @@ Base.metadata.create_all(bind=engine) #si no habia una tabla, la crea, si ya exi
 REQUEST_ID_PATTERN = re.compile(r'^[A-Za-z0-9._-]{1,128}$')
 # Configuración básica para que los mensajes salgan en tu terminal (consola)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    tarea_consumidor = None
+    en_pruebas = "PYTEST_CURRENT_TEST" in os.environ
+    if rabbitmq_config.RABBITMQ_ENABLED and not en_pruebas:
+        if not await iniciar_publicador():
+            logger.warning("RabbitMQ no esta disponible durante el inicio de FastAPI")
+        tarea_consumidor = asyncio.create_task(consumir_eventos_estado_operativo())
+    try:
+        yield
+    finally:
+        if tarea_consumidor is not None:
+            tarea_consumidor.cancel()
+            try:
+                await tarea_consumidor
+            except asyncio.CancelledError:
+                pass
+        await cerrar_consumidor()
+        await cerrar_publicador()
+
+
 # Instanciamos la aplicación principal de FastAPI
 app = FastAPI(
     title="M4 - Ubicación y Disponibilidad",
     description="API encargada del rastreo de entidades",
-    version="1.0.0")
+    version="1.0.0",
+    lifespan=lifespan)
 #vinculamos los handlers de errores y excepciones personalizados
 registrar_manejadores_excepciones(app)
 
@@ -104,7 +140,7 @@ def RealizarGeocodificacion(datos:ConsultaGeocodificacion,request: Request,respo
             Depends(verificar_rate_limit("estimar_ruta"))],
             status_code=status.HTTP_200_OK,
             summary="Estimar distancia y tiempo entre origen y destino",)
-def RealizarCalculosEstimados(
+async def RealizarCalculosEstimados(
     request: Request,
     origen_latitud: float = Query(..., ge=-90, le=90),
     origen_longitud: float = Query(..., ge=-180, le=180),
@@ -118,7 +154,28 @@ def RealizarCalculosEstimados(
                                 destino_longitud=destino_longitud,
                                 tipo_vehiculo=tipo_vehiculo,)
     logger.info("[trace_id=%s]|Consulta de calculo de tiempo/distancia estimados|tipo_vehiculo=%s",request.state.request_id,query.tipo_vehiculo,)
-    return CalculosDeViaje(query,trace_id=request.state.request_id)
+    resultado = CalculosDeViaje(query,trace_id=request.state.request_id)
+    await publicar_evento(
+        rabbitmq_config.RABBITMQ_ROUTING_KEY_RUTA_ESTIMADA,
+        {
+            "origen": {
+                "latitud": query.origen_latitud,
+                "longitud": query.origen_longitud,
+            },
+            "destino": {
+                "latitud": query.destino_latitud,
+                "longitud": query.destino_longitud,
+            },
+            "tipo_vehiculo": (
+                query.tipo_vehiculo.value if query.tipo_vehiculo is not None else None
+            ),
+            "distancia_estimada_km": resultado.distancia_estimada_km,
+            "eta_minutos": resultado.eta_minutos,
+            "fuente": resultado.fuente.value,
+        },
+        trace_id=request.state.request_id,
+    )
+    return resultado
 
 @ruta4.post("/conductores/{conductor_id}/reserva",response_model=ResultadoReservaTemporal,
     dependencies=[Depends(verificar_roles("solicitud-be")),Depends(verificar_rate_limit("reservar_conductor")),]

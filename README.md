@@ -40,6 +40,19 @@ M3, M5, mapas
         * Base de datos utlizada: PostgreSQL 15-alphine debido a sus bajos requerimientos de hardware.
 * **Control de Versiones:** Git & GitHub
 
+## Mensajeria asincrona
+
+M4 publica las estimaciones de ruta en el exchange Topic `eventos.dominio`
+usando la clave `m4.ruta.estimada` y consume cambios de estado operativo de M3
+desde `m4.conductor.estado_operativo`. Los eventos procesados correctamente,
+duplicados o atrasados se confirman; los mensajes invalidos se envian a la DLQ,
+y los errores temporales de Redis se reintentan.
+
+La conexion se configura con `RABBITMQ_URL` o con `RABBITMQ_HOST`,
+`RABBITMQ_EXTERNAL_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER` y `RABBITMQ_PASS`.
+`RABBITMQ_ENABLED` permite deshabilitar la integracion sin afectar los
+endpoints sincronos.
+
 ==========================================================================
 ## Comandos utiles.
 * docker-compose up -build -d (reconstruye contenedores si se modificaron configuraciones)
