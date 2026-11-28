@@ -19,6 +19,10 @@ app/logs/*.log
 *.log
 .env
 *.diff
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
 
 # Estado local del despliegue AWS
 deploy/compose.local.yml

@@ -81,6 +81,14 @@ def configurar_otel() -> bool:
     except Exception as exc:
         logger.warning("No se pudo instrumentar threading OTEL: %s", exc)
 
+    # CPU/memoria del proceso API (portable; cAdvisor en Docker Desktop Windows no trae label name)
+    try:
+        from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
+
+        SystemMetricsInstrumentor().instrument()
+    except Exception as exc:
+        logger.warning("No se pudo instrumentar system-metrics OTEL: %s", exc)
+
     logger.info(
         "OpenTelemetry activo|service=%s|endpoint=%s",
         service_name,
@@ -91,7 +99,10 @@ def configurar_otel() -> bool:
 
 
 def instrumentar_app(app, engine=None, redis_client=None) -> None:
-    """Instrumenta FastAPI, SQLAlchemy y Redis. Requiere configurar_otel() previo."""
+    """Instrumenta FastAPI y Redis. Requiere configurar_otel() previo.
+
+    SQLAlchemy 2.1.3 queda fuera del rango del instrumentor oficial; no se instrumenta.
+    """
     if not otel_habilitado():
         return
 
@@ -99,15 +110,6 @@ def instrumentar_app(app, engine=None, redis_client=None) -> None:
     from opentelemetry.instrumentation.redis import RedisInstrumentor
 
     FastAPIInstrumentor.instrument_app(app, excluded_urls="health/live,health/ready")
-
-    if engine is not None:
-        try:
-            from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-
-            SQLAlchemyInstrumentor().instrument(engine=engine)
-        except Exception as exc:
-            # sqlalchemy>=2.1 todavía fuera del rango del instrumentor oficial
-            logger.warning("SQLAlchemy no instrumentado (%s). Trazas HTTP/Redis/métricas siguen activas.", exc)
 
     try:
         RedisInstrumentor().instrument()

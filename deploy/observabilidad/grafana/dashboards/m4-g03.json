@@ -93,23 +93,23 @@
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 },
       "id": 101,
-      "title": "Recursos (cAdvisor)",
+      "title": "Recursos (proceso API)",
       "type": "row"
     },
     {
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "percent" },
+        "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit" },
         "overrides": []
       },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
       "id": 4,
-      "title": "CPU contenedor API",
+      "title": "CPU proceso API",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(container_cpu_usage_seconds_total{name=~\".*api.*\"}[1m])) by (name) * 100",
-          "legendFormat": "{{name}}",
+          "expr": "sum(rate(process_runtime_cpython_cpu_time_seconds_total{service_name=\"m4-g03\"}[1m])) or sum(rate(process_cpu_seconds_total{service_name=\"m4-g03\"}[1m])) or sum(rate(system_cpu_time_seconds_total{service_name=\"m4-g03\"}[1m]))",
+          "legendFormat": "cpu cores (rate)",
           "refId": "A"
         }
       ]
@@ -122,12 +122,12 @@
       },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
       "id": 5,
-      "title": "Memoria contenedor API",
+      "title": "Memoria proceso API",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "container_memory_working_set_bytes{name=~\".*api.*\"}",
-          "legendFormat": "{{name}}",
+          "expr": "process_runtime_cpython_memory_bytes{service_name=\"m4-g03\",type=\"rss\"} or process_runtime_cpython_memory_bytes{service_name=\"m4-g03\"} or process_memory_usage_bytes{service_name=\"m4-g03\"} or process_resident_memory_bytes{service_name=\"m4-g03\"}",
+          "legendFormat": "rss",
           "refId": "A"
         }
       ]

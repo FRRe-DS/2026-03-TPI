@@ -10,6 +10,7 @@ busqueda_cercanos_duracion = _meter.create_histogram(
     name="m4_busqueda_cercanos_duracion",
     unit="s",
     description="Tiempo de búsqueda de conductores cercanos",
+    explicit_bucket_boundaries_advisory=[0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2.5, 5, 10],
 )
 
 ubicaciones_procesadas_total = _meter.create_counter(
