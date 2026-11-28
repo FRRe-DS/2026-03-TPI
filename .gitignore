@@ -19,3 +19,7 @@ app/logs/*.log
 *.log
 .env
 *.diff
+
+# Estado local del despliegue AWS
+deploy/compose.local.yml
+deploy/.deployed-image*
