@@ -7,10 +7,11 @@ Asi como la inyeccion de dependencias para la base de datos.
 Y codigo autoejecutable segun decoradores, los cuales responden a los endpoints de la API.
 ============================================================
 """
-import logging,uuid,re
+import logging
 from app.db.database_config import engine, Base #se importan para crear las tablas en la base de datos, y para poder realizar consultas a la bd
 from app.modelos import db_models #se importa models para que se ejecute el codigo de models.py y se creen las tablas en la base de datos
 from fastapi import FastAPI, Request, APIRouter, Depends, status, Response, Query
+from uuid import UUID
 from app.db.cache_config import cache
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -28,15 +29,15 @@ from app.seguridad.idempotenciaManager import verificar_idempotencia,guardar_res
 from app.seguridad.authManager import verificar_roles
 from app.seguridad.rate_limit_config import verificar_rate_limit
 from app.logs.logs_config import configurar_logging
+from app.observabilidad import configurar_otel, instrumentar_app
+from app.observabilidad.request_id_middleware import RequestIdMiddleware
 
 configurar_logging()
+configurar_otel()
 logger = logging.getLogger(__name__)
 
 Base.metadata.create_all(bind=engine) #si no habia una tabla, la crea, si ya existia, no hace nada. 
 #Esto es para inicializar la base de datos y crear las tablas que se definan en models.py que hereden de Base.
-
-REQUEST_ID_PATTERN = re.compile(r'^[A-Za-z0-9._-]{1,128}$')
-# Configuración básica para que los mensajes salgan en tu terminal (consola)
 
 # Instanciamos la aplicación principal de FastAPI
 app = FastAPI(
@@ -45,24 +46,8 @@ app = FastAPI(
     version="1.0.0")
 #vinculamos los handlers de errores y excepciones personalizados
 registrar_manejadores_excepciones(app)
-
-#usamos el middleware para lograr respetar el string necesario en el head que documenta el contrato
-@app.middleware("http")
-async def agregar_o_respetar_request_id(request: Request, call_next):
-    #Obtenemos el header que mandó el cliente
-    xrequest_id = request.headers.get("x-request-id")
-    #Si no vino O no cumple con el formato del contrato, generamos uno nuevo
-    if not xrequest_id or not REQUEST_ID_PATTERN.match(xrequest_id):
-        xrequest_id = str(uuid.uuid4())
-    #Lo guardamos en request.state para que handlerManage.py lo use como trace_id
-    request.state.request_id = xrequest_id
-    #Mostramos en la terminal (logs) la petición junto con su ID de rastreo (alineado con RNF-14)
-    logger.info("[trace_id=%s]|Peticion recibida|metodo=%s|ruta=%s",xrequest_id,request.method,request.url.path,)
-    #Dejamos que la petición continúe su camino hacia los endpoints
-    response = await call_next(request)
-    #Inyectamos obligatoriamente el X-Request-ID en las cabeceras de la respuesta (éxito o error)[cite: 1]
-    response.headers["x-request-id"] = xrequest_id
-    return response
+# ASGI puro (no BaseHTTPMiddleware): preserva contextvars de OpenTelemetry
+app.add_middleware(RequestIdMiddleware)
 
 '''
 la idea es crear tantas delegaciones de prefijos especializados en funcionalidades, de esa manera centralizamos
@@ -207,3 +192,6 @@ def consultar_readiness():
 
 for router in (ruta1, ruta2, ruta3, ruta4, ruta5):
     app.include_router(router)
+
+# OTEL al final: middleware HTTP queda por fuera de las rutas y correlaciona logs↔trazas
+instrumentar_app(app, engine=engine)

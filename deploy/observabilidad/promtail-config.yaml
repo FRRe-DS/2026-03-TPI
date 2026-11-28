@@ -1,0 +1,26 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: m4-g03-logs
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: m4-g03
+          service: m4-g03
+          __path__: /var/log/m4/m4.log*
+    pipeline_stages:
+      - regex:
+          expression: '\[otel_trace_id=(?P<trace_id>[0-9a-fA-F]+)\]'
+      - regex:
+          expression: '\[trace_id=(?P<request_id>[^\]]+)\]'
+      - labels:
+          trace_id:
+          request_id:

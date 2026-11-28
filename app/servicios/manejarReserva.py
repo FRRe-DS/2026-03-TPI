@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from app.modelos.cache_models import CacheResTemp
 from app.esquemas.esquemas import CambioReservaTemporal, ResultadoReservaTemporal, EstadoTmp
 from app.errores.exceptionsSemanticos import RecursoNoDisponible,ErrorConflicto,DependenciaNoDisponible
+from app.observabilidad.metricas import registrar_reserva
 import logging
 from redis_om import NotFoundError
 
@@ -47,12 +48,14 @@ class ReservaService:
                     logger.warning(
                         "[trace_id=%s]|Conflicto de reserva|conductor_id=%s|solicitud_actual=%s|solicitud_entrante=%s",
                         trace_id,conductor_id,reserva_existente.solicitud_id,datos.solicitud_id,)
+                    registrar_reserva("conflicto")
                     raise ErrorConflicto(title="Conductor no disponible para reserva",
                         detail="El conductor ya está reservado por otra solicitud.",code="CONDUCTOR_RESERVADO",)
 
                 if reserva_existente.estado_temporal == EstadoTmp.RESERVADO:
                     logger.info("[trace_id=%s]|Reserva ya activa para misma solicitud|conductor_id=%s|solicitud_id=%s",
                         trace_id,conductor_id,datos.solicitud_id,)
+                    registrar_reserva("idempotente")
                     return (
                         ResultadoReservaTemporal(
                             conductor_id=reserva_existente.conductor_id,
@@ -65,6 +68,7 @@ class ReservaService:
                 #Viene LIBERADO, pero para LIBERAR debio estar en RESERVADO, o sea que no podemos arrepentirnos de liberar un conductor
                 logger.warning("[trace_id=%s]|Intento de reabrir reserva ya liberada|conductor_id=%s|solicitud_id=%s",
                     trace_id,conductor_id,datos.solicitud_id,)
+                registrar_reserva("conflicto")
                 raise ErrorConflicto(title="Reserva ya Liberada",
                                     detail="La reserva para esta solicitud ya fue liberada y no puede reabrirse.",
                                     code="RESERVA_YA_LIBERADA",)
@@ -88,6 +92,7 @@ class ReservaService:
                 idempotente=False,)
             logger.info("[trace_id=%s]|Reserva temporal creada|conductor_id=%s|solicitud_id=%s|expira_en=%s",
                 trace_id,conductor_id,datos.solicitud_id,expiracion.isoformat(),)
+            registrar_reserva("creada")
             return resultado, True  # HTTP 201
 
         # CASO B: LIBERADO
@@ -101,12 +106,14 @@ class ReservaService:
         if str(reserva_existente.solicitud_id) != str(datos.solicitud_id):
             logger.warning("[trace_id=%s]|Solicitud no coincide al liberar reserva|conductor_id=%s|solicitud_reserva=%s|solicitud_entrante=%s",
                 trace_id,conductor_id,reserva_existente.solicitud_id,datos.solicitud_id,)
+            registrar_reserva("conflicto")
             raise ErrorConflicto(title="Conflicto al liberar reserva",detail="La solicitud_id no coincide con la reserva del conductor.",
                 code="SOLICITUD_NO_COINCIDE",)
 
         if reserva_existente.estado_temporal == EstadoTmp.LIBERADO:
             logger.info("[trace_id=%s]|Liberación repetida de reserva ya liberada|conductor_id=%s|solicitud_id=%s",
                 trace_id,conductor_id,datos.solicitud_id,)
+            registrar_reserva("idempotente")
             return (ResultadoReservaTemporal(
                     conductor_id=conductor_id,
                     solicitud_id=datos.solicitud_id,
@@ -128,4 +135,5 @@ class ReservaService:
             expira_en=reserva_existente.expira_en,
             idempotente=False,)
         logger.info("[trace_id=%s]|Reserva liberada|conductor_id=%s|solicitud_id=%s",trace_id,conductor_id,datos.solicitud_id,)
+        registrar_reserva("liberada")
         return resultado, False  # HTTP 200

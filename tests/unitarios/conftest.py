@@ -1,10 +1,15 @@
 """Importar servicios sin cargar modelos Redis ni configuración de infraestructura."""
 import importlib
+import os
 import sys
 from types import ModuleType
 from unittest.mock import Mock, patch
 
 import pytest
+
+# Evita exportar telemetría durante tests unitarios
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+
 
 
 @pytest.fixture
