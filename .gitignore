@@ -23,3 +23,8 @@ app/logs/*.log
 node_modules/
 *.tsbuildinfo
 dist/
+*.diff
+
+# Estado local del despliegue AWS
+deploy/compose.local.yml
+deploy/.deployed-image*
