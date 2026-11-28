@@ -237,3 +237,132 @@ button:disabled {
 .log-tabla details summary {
   cursor: pointer;
 }
+
+/* --- Etapa 2: conductores simulados --- */
+
+.alta-conductor {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.alta-conductor .campo {
+  flex: 1;
+  margin: 0;
+}
+
+.conductores-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.conductor-tarjeta {
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+}
+
+.conductor-cabecera {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.conductor-id {
+  font-size: 0.78rem;
+  word-break: break-all;
+}
+
+.conductor-acciones {
+  margin-left: auto;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.btn-peligro {
+  border-color: rgba(248, 81, 73, 0.6);
+}
+
+.conductor-estado {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+
+.conductor-estado li {
+  margin: 0.2rem 0;
+}
+
+/* --- Etapa 2: mapa --- */
+
+.modo-click {
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 8px;
+  margin: 0 0 0.75rem;
+  padding: 0.4rem 0.85rem 0.6rem;
+}
+
+.modo-click legend {
+  font-weight: 600;
+  padding: 0 0.35rem;
+}
+
+.modo-click label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-right: 0.9rem;
+  cursor: pointer;
+}
+
+.modo-click input {
+  accent-color: rgba(127, 127, 127, 0.9);
+}
+
+.mapa-contenedor {
+  height: 26rem;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  z-index: 0;
+}
+
+/* Pines creados con divIcon (Leaflet inyecta el HTML a mano). */
+.pin-conductor {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+}
+
+.pin-activo {
+  background: #2ea043;
+}
+
+.pin-pausado {
+  background: #8b949e;
+}
+
+.pin-punto {
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  border: 2px solid #fff;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+}
+
+.pin-origen-busqueda {
+  background: #1f6feb;
+}
+
+.pin-origen-ruta {
+  background: #d29922;
+}
+
+.pin-destino-ruta {
+  background: #f85149;
+}

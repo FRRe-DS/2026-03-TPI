@@ -6,6 +6,7 @@
 //  - convierte una respuesta `application/problem+json` en `ApiError`,
 //  - devuelve el status HTTP real (distinción 200/201 para el llamador),
 //  - lee el header `Retry-After` (segundos o fecha HTTP),
+//  - agrega `Prefer: code=XXX` si se configuró el forzado de respuesta (Prism),
 //  - registra la entrada del panel de logs SIN query (RF-4.7).
 import { avisoUrlBase, getConfigApi } from '@/config/apiConfig'
 import { agregarEntrada } from '@/logs/requestLog'
@@ -70,7 +71,7 @@ function parsearProblema(texto: string): ApiProblem | null {
 }
 
 export async function solicitar<Cuerpo>(opc: OpcionesSolicitud): Promise<Respuesta<Cuerpo>> {
-  const { token, urlBase } = getConfigApi()
+  const { token, urlBase, preferCode } = getConfigApi()
 
   // URL base sin esquema http(s)://: no se intenta la llamada. El aviso ya
   // está visible en el campo de la UI; acá se aborta antes de todo (ni fetch
@@ -104,6 +105,9 @@ export async function solicitar<Cuerpo>(opc: OpcionesSolicitud): Promise<Respues
   if (!opc.sinAuth && token.trim() !== '') {
     headers['Authorization'] = `Bearer ${token.trim()}`
   }
+  // Forzar respuesta (solo desarrollo, contra Prism): Prefer: code=XXX.
+  const prefer = preferCode.trim()
+  if (prefer !== '') headers['Prefer'] = `code=${prefer}`
 
   const inicio = performance.now()
   let status: number | null = null

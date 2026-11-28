@@ -8,9 +8,14 @@ export interface ConfigApi {
   token: string
   /** URL base del API; vacío = usar el proxy de Vite (mismo origen). */
   urlBase: string
+  /**
+   * Código a forzar con `Prefer: code=XXX` en todas las llamadas (Prism).
+   * Vacío por defecto = no enviar el header. Solo desarrollo.
+   */
+  preferCode: string
 }
 
-let config: ConfigApi = { token: '', urlBase: '' }
+let config: ConfigApi = { token: '', urlBase: '', preferCode: '' }
 const listeners = new Set<() => void>()
 
 export function getConfigApi(): ConfigApi {

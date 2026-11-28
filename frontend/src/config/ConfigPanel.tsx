@@ -4,8 +4,10 @@
 import { avisoUrlBase, setConfigApi, useConfigApi } from './apiConfig'
 
 export function ConfigPanel() {
-  const { token, urlBase } = useConfigApi()
+  const { token, urlBase, preferCode } = useConfigApi()
   const aviso = avisoUrlBase(urlBase)
+  const preferLimpio = preferCode.trim()
+  const preferCodeInvalido = preferLimpio !== '' && !/^\d{3}$/.test(preferLimpio)
 
   return (
     <section className="panel">
@@ -44,6 +46,28 @@ export function ConfigPanel() {
         <p className="nota">
           Vacío usa el proxy de Vite (Prism, <code>http://localhost:4010</code>, por defecto).
           Backend real: <code>http://localhost:8000</code>.
+        </p>
+      </div>
+      <div className="campo">
+        <label htmlFor="prefer-code">Forzar respuesta (solo desarrollo)</label>
+        <input
+          id="prefer-code"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="ej. 409, 503 (vacío = respuesta normal)"
+          value={preferCode}
+          aria-invalid={preferCodeInvalido}
+          onChange={(e) => setConfigApi({ preferCode: e.target.value })}
+        />
+        {preferCodeInvalido && (
+          <p className="aviso" role="alert">
+            Ingresá un código HTTP de 3 dígitos (ej. <code>409</code>) o dejalo vacío.
+          </p>
+        )}
+        <p className="nota">
+          Si tiene un código, el cliente agrega <code>Prefer: code=XXX</code> a todas las llamadas.
+          Vacío por defecto. <strong>solo funciona contra Prism</strong>.
         </p>
       </div>
     </section>
