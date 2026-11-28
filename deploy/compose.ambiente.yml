@@ -33,6 +33,14 @@ services:
       RL_RESERVA_MAX: ${RL_MAX:-1000000}
       RL_ESTIMACION_MAX: ${RL_MAX:-1000000}
       RL_GEOCODIF_MAX: ${RL_MAX:-1000000}
+      # OpenTelemetry: vacío por defecto (AWS / solo ambiente). El compose de observabilidad lo define.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-m4-g03}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-false}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
+      LOG_DIR: ${LOG_DIR:-/var/log/m4}
+    volumes:
+      - m4logs:/var/log/m4
     depends_on:
       m4db:
         condition: service_healthy
@@ -126,3 +134,4 @@ services:
 volumes:
   m4db:
   keycloakdb:
+  m4logs:

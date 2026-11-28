@@ -22,33 +22,43 @@ from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
 
+class _OtelTraceFilter(logging.Filter):
+    """Prefija otel_trace_id desde ContextVar si el mensaje aún no lo trae."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            from app.observabilidad.contexto import otel_trace_hex
+
+            hex_id = otel_trace_hex.get()
+        except Exception:
+            hex_id = "0" * 32
+        msg = record.getMessage()
+        if hex_id and hex_id != "0" * 32 and "[otel_trace_id=" not in msg:
+            record.msg = f"[otel_trace_id={hex_id}]|{record.msg}"
+        return True
+
+
 def configurar_logging() -> None:
     nivel_str = os.getenv("LOG_LEVEL", "INFO").strip().upper()#aqui se modificaria el peso, se lo hace desde .env
     nivel = getattr(logging, nivel_str, logging.INFO)
 
-    # Formato alineado con tu estándar: el mensaje ya lleva [trace_id=%s]|...
+    # otel_trace_id / trace_id (x-request-id) van en el mensaje para Promtail/Loki
     formato = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
-    directorio_logs = Path(__file__).resolve().parent
+    # LOG_DIR evita montar un volumen encima de app/logs (pisaría logs_config.py)
+    directorio_logs = Path(os.getenv("LOG_DIR", str(Path(__file__).resolve().parent)))
+    directorio_logs.mkdir(parents=True, exist_ok=True)
     archivo_log = directorio_logs / "m4.log"
     root_logger = logging.getLogger()
     root_logger.setLevel(nivel)
+    otel_filter = _OtelTraceFilter()
     # Evita duplicar handlers si el módulo se importa o recarga más de una vez
     if root_logger.handlers:
         for handler in root_logger.handlers:
             handler.setLevel(nivel)
             handler.setFormatter(formato)
+            handler.addFilter(otel_filter)
     else:
-        #OPCIONAL: lo siguiente es para que los registros de logs, se impriman por consola
-        """
-            console_handler = logging.StreamHandler()
-            console_handler.setLevel(nivel)
-            console_handler.setFormatter(formato)
-            root_logger.addHandler(console_handler)
-
-        """
-
-        # si necesitás archivo en disco dentro del contenedor,
-        # rotamos al llegar a 10 MB y conservamos máximo 3 archivos (30 MB tope aprox.)
+        # Logs a archivo (no consola): Promtail lee m4.log para Loki
         file_handler = RotatingFileHandler(
         filename=archivo_log,
         maxBytes=10 * 1024 * 1024,
@@ -57,6 +67,7 @@ def configurar_logging() -> None:
             
         file_handler.setLevel(nivel)
         file_handler.setFormatter(formato)
+        file_handler.addFilter(otel_filter)
         root_logger.addHandler(file_handler)
 
     # Silenciar librerías ruidosas para que no saturen logs cuando LOG_LEVEL=DEBUG

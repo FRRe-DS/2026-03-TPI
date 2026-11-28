@@ -24,7 +24,9 @@ COPY ./app /tpim4/app
 
 # La app no corre como administrador del contenedor (hallazgo del analisis de seguridad):
 # usuario propio, con permiso de escritura solo en la carpeta donde guarda sus logs.
-RUN useradd --create-home --uid 10001 m4 && chown -R m4 /tpim4/app/logs
+RUN useradd --create-home --uid 10001 m4 \
+    && mkdir -p /var/log/m4 \
+    && chown -R m4 /tpim4/app/logs /var/log/m4
 USER m4
 
 # Iniciar Uvicorn usando la forma "exec" oficial, el cual se interpreta que "prende el servidor" y lo

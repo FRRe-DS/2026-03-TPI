@@ -4,6 +4,7 @@ from redis_om import NotFoundError
 from app.modelos.cache_models import UbicacionesCond  
 from app.esquemas.esquemas import ActualizarUbicacion, UbicacionRegistrada, Coordenada 
 from app.errores.exceptionsSemanticos import ErrorTimeStamp,DependenciaNoDisponible
+from app.observabilidad.metricas import registrar_ubicacion_procesada
 import logging
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ class ActualizarUbicacionService:
                 expira_en=expiracion_calculada
             )
             logger.info("[trace_id=%s]|Actualizacion exitosa en redis.|respuesta: %s ",trace_id,resultado,)
+            registrar_ubicacion_procesada()
             return resultado, False  # False indica que fue una actualización (200 OK)
         else:
             # --- FLUJO DE CREACIÓN ---
@@ -89,4 +91,5 @@ class ActualizarUbicacionService:
                 vigente=True,
                 expira_en=expiracion_calculada)
             logger.info("[trace_id=%s]|Registro exitoso de redis.|respuesta: %s  ",trace_id,resultado,)
+            registrar_ubicacion_procesada()
             return resultado, True  # True indica que fue una creación (201 Created)

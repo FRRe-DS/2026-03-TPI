@@ -8,6 +8,7 @@ import logging, httpx, os, time
 from app.modelos.cache_models import UbicacionesCond, CacheEstOp, CacheResTemp
 from app.esquemas.esquemas import QueryCercanos, ResultadoBusquedaConductores, Candidatos, VehiculosSoportados, EstadoTmp
 from app.errores.exceptionsSemanticos import DependenciaNoDisponible
+from app.observabilidad.metricas import registrar_busqueda_cercanos
 from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 from redis_om import NotFoundError
 
@@ -139,6 +140,14 @@ def _verificar_candidato_m3(client: httpx.Client,conductor_id: UUID,tipo_vehicul
 class CandidatosCercanos:
     @staticmethod
     def buscar(query: QueryCercanos,trace_id:str) -> ResultadoBusquedaConductores:
+        inicio = time.perf_counter()
+        try:
+            return CandidatosCercanos._buscar_interno(query, trace_id)
+        finally:
+            registrar_busqueda_cercanos(time.perf_counter() - inicio)
+
+    @staticmethod
+    def _buscar_interno(query: QueryCercanos,trace_id:str) -> ResultadoBusquedaConductores:
         logger.info("[trace_id=%s]|Inicio de busqueda cercana de candidatos.",trace_id)
         try:
             pks = UbicacionesCond.all_pks()
