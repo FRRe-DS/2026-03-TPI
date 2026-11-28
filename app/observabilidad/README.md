@@ -80,11 +80,24 @@ Abrir http://localhost:9090 y buscar:
 
 ### 5. Logs en Loki
 
-- Explore → **Loki**: `{service="m4-g03"}`
-- Filtrar por `otel_trace_id=<hex de Tempo>` o por `trace_id=<uuid del request>`
-- En el archivo: `docker compose exec api tail -20 /var/log/m4/m4.log`  
-  Debe verse algo como:  
-  `[otel_trace_id=d132f5c6...]|[trace_id=155ee2b9-...]|...`
+En Grafana → Explore → datasource **Loki**, rango **Last 15 minutes**, query:
+
+```logql
+{service="m4-g03"}
+```
+
+Filtros útiles (sobre el texto del log, no como label):
+
+```logql
+{service="m4-g03"} |= "ubicacion"
+{service="m4-g03"} |= "otel_trace_id=d132f5c6"
+{service="m4-g03"} |= "trace_id=155ee2b9"
+```
+
+Si ves el panel en blanco: elegí datasource Loki (no Prometheus), usá exactamente `{service="m4-g03"}` y ampliá el rango de tiempo.
+
+Archivo en el contenedor: `docker compose exec api tail -20 /var/log/m4/m4.log`  
+Debe verse: `[otel_trace_id=d132f5c6...]|[trace_id=155ee2b9-...]|...`
 
 ### 6. Dashboard
 

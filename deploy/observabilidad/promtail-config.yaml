@@ -16,11 +16,9 @@ scrape_configs:
           job: m4-g03
           service: m4-g03
           __path__: /var/log/m4/m4.log*
+    # No promover request_id/otel_trace_id a labels: explotan la cardinalidad
+    # y Grafana Explore queda en blanco. Se filtran en el texto del log.
     pipeline_stages:
-      - regex:
-          expression: '\[otel_trace_id=(?P<trace_id>[0-9a-fA-F]+)\]'
-      - regex:
-          expression: '\[trace_id=(?P<request_id>[^\]]+)\]'
-      - labels:
-          trace_id:
-          request_id:
+      - multiline:
+          firstline: '^\d{4}-\d{2}-\d{2}'
+          max_wait_time: 1s
