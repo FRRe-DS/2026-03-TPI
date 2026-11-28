@@ -1,0 +1,138 @@
+# CI/CD de la API de M4 (G03).
+# En cada pull request: tests con cobertura, analisis de seguridad y prueba de punta a punta.
+# Al entrar a main (o al crear un tag v...), solo si todo lo anterior pasa, publica la imagen.
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/frre-ds/m4-g03
+  # Control de calidad: porcentaje minimo del codigo de app/ cubierto por los tests
+  COBERTURA_MINIMA: "60"
+
+jobs:
+  tests:
+    name: Tests y cobertura
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg2://ci:ci@localhost:5432/ci
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt pytest-cov
+      - name: Tests con cobertura minima
+        run: python -m pytest -q --cov=app --cov-report=term --cov-report=xml --cov-fail-under=${COBERTURA_MINIMA}
+      - name: Guardar el informe de cobertura
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  seguridad:
+    name: Analisis de seguridad (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v7
+      - name: Analizar el codigo y frenar ante hallazgos graves
+        run: semgrep scan --config p/python --config p/dockerfile --metrics=off --severity ERROR --error app Dockerfile
+
+  e2e:
+    name: Prueba de punta a punta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construir la imagen
+        run: docker build -t "$IMAGE:ci" .
+      - name: Crear la configuracion de prueba
+        run: |
+          clave() { openssl rand -hex 12; }
+          cat > deploy/.env <<EOF
+          IMAGE_TAG=ci
+          DB_USER=m4ci
+          DB_PASS=$(clave)
+          DB_NAME=m4db
+          DB_KEYCLOAK=keycloak
+          DB_KEYCLOAKUSER=kcci
+          DB_KEYCLOAKPASSWORD=$(clave)
+          KEYCLOAK_ADMIN=admin
+          KEYCLOAK_ADMIN_PASSWORD=$(clave)
+          EOF
+      - name: Encender el ambiente (API, bases, Keycloak y simulador de M3)
+        run: docker compose -f deploy/compose.ambiente.yml up -d --wait --wait-timeout 240
+      - name: Correr la prueba
+        run: python3 e2e/flujo.py --realm keycloak/realm-config/ds-2026-realm.json
+      - name: Mostrar logs si algo fallo
+        if: failure()
+        run: |
+          docker compose -f deploy/compose.ambiente.yml logs --tail 100
+          docker compose -f deploy/compose.ambiente.yml exec -T api tail -n 150 app/logs/m4.log || true
+
+  imagen:
+    name: Construir y publicar la imagen
+    needs: [tests, seguridad, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Iniciar sesion en el registro
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Calcular las etiquetas de la imagen
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-
+            type=ref,event=tag
+      - name: Construir (y publicar si no es un pull request)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

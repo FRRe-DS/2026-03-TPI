@@ -22,7 +22,12 @@ COPY ./app /tpim4/app
 # de esta manera solo usamos docker para correr el codigo fuente, no para desarrollarlo
 # ya que si lo hacemos dentro del contenedor, al salir del contenedor se perderia todo el codigo fuente desarrollado
 
-# Iniciar Uvicorn usando la forma "exec" oficial, el cual se interpreta que "prende el servidor" y lo 
+# La app no corre como administrador del contenedor (hallazgo del analisis de seguridad):
+# usuario propio, con permiso de escritura solo en la carpeta donde guarda sus logs.
+RUN useradd --create-home --uid 10001 m4 && chown -R m4 /tpim4/app/logs
+USER m4
+
+# Iniciar Uvicorn usando la forma "exec" oficial, el cual se interpreta que "prende el servidor" y lo
 #deja corriendo en el contenedor, escuchando en el puerto 8000, aceptando cualquier host, que le inyectaremos luego
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 #el segundo parametro, menciona que le pasamos el archivo main que se encuentra en app, y le diremos que reciba app, cual 

@@ -1,0 +1,128 @@
+# Levanta G03 usando su imagen (no compila nada), con sus bases, Keycloak y un simulador de M3.
+#
+# Uso, desde esta carpeta:
+#   1) copiar ambiente.env.example con el nombre .env y completar los valores
+#   2) docker compose -f compose.ambiente.yml up -d
+#   3) docker compose -f compose.ambiente.yml exec api python -m app.seed
+name: m4-g03
+
+services:
+  api:
+    image: ghcr.io/frre-ds/m4-g03:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${DB_USER}:${DB_PASS}@m4db:5432/${DB_NAME}
+      REDIS_HOST: m4cache
+      REDIS_PORT: "6379"
+      KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/certs}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # M3 (Conductores). Por defecto se usa el simulador de este archivo.
+      M3_BASE_URL: ${M3_BASE_URL:-http://m3-mock:8090/api/v1}
+      M3_SERVICE_TOKEN: ${M3_SERVICE_TOKEN-token-de-prueba}
+      KEYCLOAK_TOKEN_URL: ${KEYCLOAK_TOKEN_URL:-http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token}
+      M3_KEYCLOAK_CLIENT_ID: ${M3_KEYCLOAK_CLIENT_ID:-}
+      M3_CLIENT_ID2: ${M3_CLIENT_ID2:-}
+      G2_CLIENT_SECRET: ${G2_CLIENT_SECRET:-}
+      G15_CLIENT_SECRET: ${G15_CLIENT_SECRET:-}
+      # Limites altos para que las pruebas de carga no se corten con error 429
+      RL_UBICACION_MAX: ${RL_MAX:-1000000}
+      RL_ESTADO_MAX: ${RL_MAX:-1000000}
+      RL_CERCANOS_MAX: ${RL_MAX:-1000000}
+      RL_RESERVA_MAX: ${RL_MAX:-1000000}
+      RL_ESTIMACION_MAX: ${RL_MAX:-1000000}
+      RL_GEOCODIF_MAX: ${RL_MAX:-1000000}
+    depends_on:
+      m4db:
+        condition: service_healthy
+      m4cache:
+        condition: service_healthy
+      keycloak-server:
+        condition: service_started
+      m3-mock:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Simulador de M3. Usa la misma imagen porque solo necesita Python.
+  m3-mock:
+    image: ghcr.io/frre-ds/m4-g03:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: python /mock/mock_m3.py
+    environment:
+      M3_MOCK_TIPO: ${M3_MOCK_TIPO:-AUTO}
+    volumes:
+      - ../e2e/mock_m3.py:/mock/mock_m3.py:ro
+
+  m4db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASS}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - m4db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  m4cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  keycloak-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_KEYCLOAK}
+      POSTGRES_USER: ${DB_KEYCLOAKUSER}
+      POSTGRES_PASSWORD: ${DB_KEYCLOAKPASSWORD}
+    volumes:
+      - keycloakdb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  keycloak-server:
+    image: quay.io/keycloak/keycloak:23.0.6
+    restart: unless-stopped
+    command: start --import-realm
+    environment:
+      KC_HOSTNAME: ${KC_HOSTNAME:-localhost}
+      KC_HOSTNAME_PORT: "${KEYCLOAK_PORT:-8080}"
+      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
+      KC_HOSTNAME_STRICT_HTTPS: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db/${DB_KEYCLOAK}
+      KC_DB_USERNAME: ${DB_KEYCLOAKUSER}
+      KC_DB_PASSWORD: ${DB_KEYCLOAKPASSWORD}
+    ports:
+      - "${KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - ${REALM_DIR:-../keycloak/realm-config}:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+
+volumes:
+  m4db:
+  keycloakdb:
