@@ -11,6 +11,7 @@ docker compose -f compose.ambiente.yml -f observabilidad/compose.observabilidad.
 ```
 
 La API debe exportar OTLP a `http://otel-collector:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT` en `compose.ambiente.yml`).
+Los logs de la API van a `LOG_DIR` (default `/var/log/m4`) montado en el volumen `m4logs` para Promtail.
 
 ## URLs
 
