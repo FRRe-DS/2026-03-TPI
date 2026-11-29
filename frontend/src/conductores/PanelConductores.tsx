@@ -4,18 +4,18 @@
 import { useState, type FormEvent } from 'react'
 import { v5 as uuidv5 } from 'uuid'
 import { CENTRO_MAPA } from '@/mapa/mapaStore'
-import { claseBadge } from '@/ui/VistaProblema'
+import { claseBadge, VistaProblema } from '@/ui/VistaProblema'
 import {
   agregarConductor,
   alternarPausa,
   alternarPausaGlobal,
+  cambiarEstadoOperativo,
   quitarConductor,
   setIntervaloSegundos,
   useEstadoConductores,
   type ConductorSimulado,
 } from './conductoresStore'
 import { mensajeParaStatus } from './mensajesError'
-import { useHeartbeat } from './useHeartbeat'
 
 // Mismo cálculo que app/seed.py: uuid5(NAMESPACE_URL, "tpi-m4-seed-conductor-{n}").
 // NAMESPACE_URL de la RFC 4122 (igual que uuid.NAMESPACE_URL de Python).
@@ -35,18 +35,35 @@ function siguienteSeed(idsExistentes: string[]): string {
   return crypto.randomUUID()
 }
 
-function TarjetaConductor({ c, ahora }: { c: ConductorSimulado; ahora: number }) {
+function TarjetaConductor({
+  c,
+  ahora,
+  pausaGlobal,
+}: {
+  c: ConductorSimulado
+  ahora: number
+  pausaGlobal: boolean
+}) {
   // Badge "vencido": 30 s (reloj del cliente) sin respuesta exitosa.
   const ref = c.ultimoExitoEn ?? c.creadoEn
-  const vencido = ahora - ref > 30_000
-  const segsDesdeRef = Math.max(0, Math.round((ahora - ref) / 1000))
+  const pausado = c.pausado || pausaGlobal
+  const pausaDesde = c.pausaActivaDesde ?? ahora
+  const ahoraEfectivo =
+    ahora - c.tiempoPausadoMs - (pausado ? ahora - pausaDesde : 0)
+  const vencido = ahoraEfectivo - ref > 30_000
+  const segsDesdeRef = Math.max(0, Math.round((ahoraEfectivo - ref) / 1000))
+  const estadoOperativo = !c.estadoOperativo.connected
+    ? 'Desconectado'
+    : c.estadoOperativo.available
+      ? 'Disponible'
+      : 'Ocupado'
 
   return (
     <article className="conductor-tarjeta">
       <div className="conductor-cabecera">
         <code className="conductor-id">{c.id}</code>
-        <span className={`badge ${c.pausado ? 'badge-info' : 'badge-ok'}`}>
-          {c.pausado ? 'pausado' : 'latiendo'}
+        <span className={`badge ${pausado ? 'badge-info' : 'badge-ok'}`}>
+          {pausaGlobal ? 'pausado (global)' : c.pausado ? 'pausado' : 'latiendo'}
         </span>
         {vencido && <span className="badge badge-error">vencido</span>}
         <span className="conductor-acciones">
@@ -103,14 +120,58 @@ function TarjetaConductor({ c, ahora }: { c: ConductorSimulado; ahora: number })
           )}
         </li>
       </ul>
+
+      <div className="estado-operativo">
+        <div className="panel-cabecera">
+          <strong>Estado operativo</strong>
+          <span className={`badge ${c.estadoOperativo.connected
+            ? c.estadoOperativo.available ? 'badge-ok' : 'badge-info'
+            : 'badge-error'}`}>
+            {estadoOperativo}
+          </span>
+        </div>
+        <div className="botones-estado">
+          <button
+            type="button"
+            disabled={c.actualizandoEstadoOperativo}
+            onClick={() => void cambiarEstadoOperativo(c.id, { connected: true, available: true })}
+          >
+            Disponible
+          </button>
+          <button
+            type="button"
+            disabled={c.actualizandoEstadoOperativo}
+            onClick={() => void cambiarEstadoOperativo(c.id, { connected: true, available: false })}
+          >
+            Ocupado
+          </button>
+          <button
+            type="button"
+            className="btn-peligro"
+            disabled={c.actualizandoEstadoOperativo}
+            onClick={() => void cambiarEstadoOperativo(c.id, { connected: false, available: false })}
+          >
+            Desconectar
+          </button>
+        </div>
+        <p className="meta">
+          {c.actualizandoEstadoOperativo
+            ? 'Actualizando…'
+            : `Última actualización HTTP: ${c.statusEstadoOperativo ?? '—'}`}
+        </p>
+        {c.errorEstadoOperativo?.problem !== null &&
+          c.errorEstadoOperativo?.problem !== undefined && (
+            <VistaProblema problem={c.errorEstadoOperativo.problem} />
+          )}
+        {c.errorEstadoOperativo !== null && c.errorEstadoOperativo.problem === null && (
+          <p className="aviso" role="alert">{c.errorEstadoOperativo.message}</p>
+        )}
+      </div>
     </article>
   )
 }
 
-export function PanelConductores() {
-  // Un solo hook para todo el panel: trae el reloj (badge "vencido") y
-  // deja correr el scheduler del heartbeat mientras el panel esté montado.
-  const ahora = useHeartbeat()
+export function PanelConductores({ ahora }: { ahora: number }) {
   const { conductores, intervaloMs, pausaGlobal } = useEstadoConductores()
 
   const [id, setId] = useState('')
@@ -182,7 +243,7 @@ export function PanelConductores() {
       ) : (
         <div className="conductores-lista">
           {conductores.map((c) => (
-            <TarjetaConductor key={c.id} c={c} ahora={ahora} />
+            <TarjetaConductor key={c.id} c={c} ahora={ahora} pausaGlobal={pausaGlobal} />
           ))}
         </div>
       )}

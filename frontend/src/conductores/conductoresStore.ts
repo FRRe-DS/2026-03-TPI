@@ -3,8 +3,11 @@
 // global. NO hay timers por conductor: el hook useHeartbeat recorre esta
 // lista cada segundo, así que dar de baja un conductor no deja nada huérfano.
 import { useSyncExternalStore } from 'react'
-import { actualizarUbicacion } from '@/api/endpoints'
+import { actualizarEstadoOperativo, actualizarUbicacion } from '@/api/endpoints'
 import { ApiError, esApiError } from '@/api/problem'
+import type { CuerpoJson, OpEstadoOperativo } from '@/api/types'
+
+type EstadoOperativoBody = CuerpoJson<OpEstadoOperativo>
 
 export interface ErrorConductor {
   /** Status HTTP del intento fallido (0 = sin respuesta). */
@@ -23,6 +26,10 @@ export interface ConductorSimulado {
   lon: number
   /** Pausa individual (Pausar/Reanudar por conductor). */
   pausado: boolean
+  /** Inicio de la pausa efectiva (individual o global), si corresponde. */
+  pausaActivaDesde: number | null
+  /** Tiempo acumulado en pausa, excluido del contador sin respuesta. */
+  tiempoPausadoMs: number
   /** true mientras hay un PUT en vuelo (evita envíos solapados). */
   enVuelo: boolean
   /** Epoch ms del próximo envío programado. */
@@ -37,6 +44,10 @@ export interface ConductorSimulado {
   expiraEn: string | null
   /** Último error, si el último intento falló. */
   ultimoError: ErrorConductor | null
+  estadoOperativo: Pick<EstadoOperativoBody, 'connected' | 'available'>
+  actualizandoEstadoOperativo: boolean
+  statusEstadoOperativo: number | null
+  errorEstadoOperativo: ApiError | null
 }
 
 export interface EstadoConductores {
@@ -85,6 +96,8 @@ export function agregarConductor(id: string, lat: number, lon: number): void {
         lat,
         lon,
         pausado: false,
+        pausaActivaDesde: estado.pausaGlobal ? ahora : null,
+        tiempoPausadoMs: 0,
         enVuelo: false,
         // El primer envío ocurre en el próximo tick (≤1 s) para ver estado rápido.
         proximoEnvio: ahora,
@@ -93,6 +106,10 @@ export function agregarConductor(id: string, lat: number, lon: number): void {
         ultimoExitoEn: null,
         expiraEn: null,
         ultimoError: null,
+        estadoOperativo: { connected: false, available: false },
+        actualizandoEstadoOperativo: false,
+        statusEstadoOperativo: null,
+        errorEstadoOperativo: null,
       },
     ],
   }
@@ -118,12 +135,85 @@ export function moverConductor(id: string, lat: number, lon: number): void {
 export function alternarPausa(id: string): void {
   const c = estado.conductores.find((x) => x.id === id)
   if (!c) return
-  reemplazar(id, { pausado: !c.pausado })
+  const pausado = !c.pausado
+  const ahora = Date.now()
+  const pausaActiva = pausado || estado.pausaGlobal
+  const pausaEstabaActiva = c.pausado || estado.pausaGlobal
+  reemplazar(id, {
+    pausado,
+    pausaActivaDesde: !pausaEstabaActiva && pausaActiva
+      ? ahora
+      : pausaEstabaActiva && !pausaActiva
+        ? null
+        : c.pausaActivaDesde,
+    tiempoPausadoMs: pausaEstabaActiva && !pausaActiva
+      ? c.tiempoPausadoMs + ahora - (c.pausaActivaDesde ?? ahora)
+      : c.tiempoPausadoMs,
+  })
 }
 
 export function alternarPausaGlobal(): void {
-  estado = { ...estado, pausaGlobal: !estado.pausaGlobal }
+  const ahora = Date.now()
+  const pausaGlobal = !estado.pausaGlobal
+  estado = {
+    ...estado,
+    pausaGlobal,
+    conductores: estado.conductores.map((c) => {
+      const pausaEstabaActiva = c.pausado || estado.pausaGlobal
+      const pausaActiva = c.pausado || pausaGlobal
+      if (!pausaEstabaActiva && pausaActiva) {
+        return { ...c, pausaActivaDesde: ahora }
+      }
+      if (pausaEstabaActiva && !pausaActiva) {
+        return {
+          ...c,
+          pausaActivaDesde: null,
+          tiempoPausadoMs:
+            c.tiempoPausadoMs + ahora - (c.pausaActivaDesde ?? ahora),
+        }
+      }
+      return c
+    }),
+  }
   notificar()
+}
+
+/** Actualiza el estado operativo completo; los fallos problem+json quedan visibles en la tarjeta. */
+export async function cambiarEstadoOperativo(
+  id: string,
+  cambios: Pick<EstadoOperativoBody, 'connected' | 'available'>,
+): Promise<void> {
+  const c = estado.conductores.find((x) => x.id === id)
+  if (!c || c.actualizandoEstadoOperativo) return
+  reemplazar(id, {
+    actualizandoEstadoOperativo: true,
+    errorEstadoOperativo: null,
+  })
+  try {
+    const respuesta = await actualizarEstadoOperativo(id, cambios)
+    if (!existe(id)) return
+    reemplazar(id, {
+      actualizandoEstadoOperativo: false,
+      statusEstadoOperativo: respuesta.status,
+      estadoOperativo: respuesta.cuerpo
+        ? {
+            connected: respuesta.cuerpo.connected,
+            available: respuesta.cuerpo.available,
+          }
+        : cambios,
+      errorEstadoOperativo: null,
+    })
+  } catch (e) {
+    if (!existe(id)) return
+    const error = esApiError(e)
+      ? e
+      : new ApiError({ status: 0, message: e instanceof Error ? e.message : String(e) })
+    reemplazar(id, {
+      actualizandoEstadoOperativo: false,
+      statusEstadoOperativo: error.status,
+      errorEstadoOperativo: error,
+    })
+  }
 }
 
 /** Cadencia en segundos, siempre1..29 (menor al TTL de 30 s). */

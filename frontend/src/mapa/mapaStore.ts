@@ -49,6 +49,14 @@ export function registrarPunto(punto: PuntoMapa): void {
   notificar()
 }
 
+export function fijarPunto(modo: ModoPunto, punto: PuntoMapa): void {
+  estado = {
+    ...estado,
+    puntos: { ...estado.puntos, [modo]: punto },
+  }
+  notificar()
+}
+
 export function obtenerEstadoMapa(): EstadoMapa {
   return estado
 }

@@ -84,7 +84,7 @@ function MarcadorConductor({ c }: { c: ConductorSimulado }) {
 }
 
 export function MapaCompartido() {
-  const { conductores } = useEstadoConductores()
+  const { conductores, pausaGlobal } = useEstadoConductores()
   const { puntos } = useEstadoMapa()
 
   return (
@@ -99,7 +99,10 @@ export function MapaCompartido() {
       />
       <ManejadorClicks />
       {conductores.map((c) => (
-        <MarcadorConductor key={c.id} c={c} />
+        <MarcadorConductor
+          key={c.id}
+          c={pausaGlobal ? { ...c, pausado: true } : c}
+        />
       ))}
       {PUNTOS.map((modo) =>
         puntos[modo] !== null ? (

@@ -3,6 +3,21 @@
 Simulador web para ejercitar la API del Módulo 4 sin depender de que M3 y M5
 estén listos. Consumidor visual del contrato `openapi.yml` de la raíz del repo.
 
+## Dashboard
+
+La interfaz reúne en una vista el mapa compartido y cuatro secciones:
+
+- **Conductores y Estado:** alta con UUID sugeridos de la seed, heartbeat y
+  actualización del estado operativo.
+- **Cercanos y Reservas:** búsqueda por origen elegido en el mapa y pruebas de
+  reserva temporal con `Idempotency-Key`.
+- **Rutas y Direcciones:** estimación de ruta y geocodificación de direcciones.
+- **Salud y Logs:** consultas de disponibilidad y registro de requests.
+
+El JWT se mantiene solo en memoria. Las coordenadas aparecen en la interfaz,
+pero el registro de requests conserva únicamente la ruta sin query string
+(RF-4.7).
+
 ## Requisitos
 
 - Node.js 20 o superior (probado con Node 26).
