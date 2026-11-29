@@ -16,6 +16,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/frre-ds/m4-g03
+  FRONTEND_IMAGE: ghcr.io/frre-ds/m4-g03-front
   # Control de calidad: porcentaje minimo del codigo de app/ cubierto por los tests
   COBERTURA_MINIMA: "60"
 
@@ -70,15 +71,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Analizar el codigo y frenar ante hallazgos graves
-        run: semgrep scan --config p/python --config p/dockerfile --metrics=off --severity ERROR --error app Dockerfile
+        run: semgrep scan --config p/python --config p/dockerfile --metrics=off --severity ERROR --error app Dockerfile frontend/Dockerfile
 
   e2e:
     name: Prueba de punta a punta
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Construir la imagen
-        run: docker build -t "$IMAGE:ci" .
+      - name: Construir las imagenes
+        run: |
+          docker build -t "$IMAGE:ci" .
+          docker build -t "$FRONTEND_IMAGE:ci" frontend
       - name: Crear la configuracion de prueba
         run: |
           clave() { openssl rand -hex 12; }
@@ -99,6 +102,10 @@ jobs:
         run: docker compose -f deploy/compose.ambiente.yml up -d --wait --wait-timeout 240
       - name: Correr la prueba
         run: python3 e2e/flujo.py --realm keycloak/realm-config/ds-2026-realm.json
+      - name: Verificar frontend y proxy hacia la API
+        run: |
+          curl --fail --silent http://127.0.0.1:3000/ | grep -qi "<html"
+          curl --fail --silent http://127.0.0.1:3000/health/ready | grep -q "READY"
       - name: Mostrar logs si algo fallo
         if: failure()
         run: |
@@ -139,6 +146,22 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - name: Calcular las etiquetas de la imagen del frontend
+        id: meta_front
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.FRONTEND_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-
+            type=ref,event=tag
+      - name: Construir imagen del frontend (y publicar si no es un pull request)
+        uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta_front.outputs.tags }}
+          labels: ${{ steps.meta_front.outputs.labels }}
 
   despliegue:
     name: Desplegar en AWS

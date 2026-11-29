@@ -9,7 +9,7 @@ test -f deploy/compose.local.yml
 export IMAGE_TAG="sha-${commit:0:7}"
 compose=(docker compose -f deploy/compose.ambiente.yml -f deploy/compose.local.yml)
 "${compose[@]}" config --quiet
-"${compose[@]}" pull api m3-mock
+"${compose[@]}" pull api m3-mock frontend
 "${compose[@]}" up -d --wait --wait-timeout 240
 curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
 printf '%s\n' "$IMAGE_TAG" > deploy/.deployed-image.tmp

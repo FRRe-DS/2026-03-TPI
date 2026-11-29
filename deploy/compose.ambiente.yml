@@ -56,6 +56,22 @@ services:
       timeout: 5s
       retries: 6
 
+  frontend:
+    image: ghcr.io/frre-ds/m4-g03-front:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:8080"
+    environment:
+      API_UPSTREAM: ${FRONTEND_API_UPSTREAM:-http://api:8000}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   # Simulador de M3. Usa la misma imagen porque solo necesita Python.
   m3-mock:
     image: ghcr.io/frre-ds/m4-g03:${IMAGE_TAG:-latest}
