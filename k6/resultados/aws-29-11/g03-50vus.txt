@@ -1,0 +1,64 @@
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:cercanos}
+    ✗ 'p(95)<1000' p(95)=9.79s
+
+    http_req_duration{name:estado-operativo}
+    ✗ 'p(95)<1000' p(95)=1.25s
+
+    http_req_duration{name:estimacion}
+    ✗ 'p(95)<1000' p(95)=1.2s
+
+    http_req_duration{name:reserva}
+    ✓ 'p(95)<1000' p(95)=859.75ms
+
+    http_req_duration{name:ubicacion}
+    ✗ 'p(95)<1000' p(95)=1.23s
+
+    http_req_duration{tipo:api}
+    ✗ 'p(95)<1000' p(95)=8.14s
+
+    http_req_failed{tipo:api}
+    ✓ 'rate<0.01' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 2232    20.667035/s
+    checks_succeeded...: 100.00% 2232 out of 2232
+    checks_failed......: 0.00%   0 out of 2232
+
+    ✓ token obtenido
+    ✓ ubicacion 200/201
+    ✓ estado 200/201
+    ✓ cercanos 200
+    ✓ reserva 200/201
+    ✓ estimacion 200
+
+    HTTP
+    http_req_duration..............: avg=1.72s    min=192.79ms med=739.62ms p(90)=7.02s    p(95)=8.13s    p(99)=9.79s    max=10.81s
+      { expected_response:true }...: avg=1.72s    min=192.79ms med=739.62ms p(90)=7.02s    p(95)=8.13s    p(99)=9.79s    max=10.81s
+      { name:cercanos }............: avg=6.07s    min=269.66ms med=7.02s    p(90)=9.17s    p(95)=9.79s    p(99)=10.37s   max=10.81s
+      { name:estado-operativo }....: avg=688.56ms min=194.5ms  med=731.64ms p(90)=1.12s    p(95)=1.25s    p(99)=1.38s    max=1.81s 
+      { name:estimacion }..........: avg=670.97ms min=194.69ms med=689.76ms p(90)=1.1s     p(95)=1.2s     p(99)=1.43s    max=1.67s 
+      { name:reserva }.............: avg=502.49ms min=192.79ms med=504.94ms p(90)=789.38ms p(95)=859.75ms p(99)=997.31ms max=1.09s 
+      { name:ubicacion }...........: avg=686.37ms min=193.46ms med=706.91ms p(90)=1.14s    p(95)=1.23s    p(99)=1.43s    max=1.65s 
+      { tipo:api }.................: avg=1.72s    min=192.79ms med=740.15ms p(90)=7.02s    p(95)=8.14s    p(99)=9.79s    max=10.81s
+    http_req_failed................: 0.00%  0 out of 2232
+      { tipo:api }.................: 0.00%  0 out of 2230
+    http_reqs......................: 2232   20.667035/s
+
+    EXECUTION
+    iteration_duration.............: avg=9.65s    min=2.15s    med=11.24s   p(90)=13.77s   p(95)=14.3s    p(99)=14.95s   max=15.38s
+    iterations.....................: 446    4.129703/s
+    vus............................: 1      min=0         max=50
+    vus_max........................: 50     min=50        max=50
+
+    NETWORK
+    data_received..................: 1.8 MB 16 kB/s
+    data_sent......................: 2.8 MB 26 kB/s
+
+
+
