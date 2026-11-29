@@ -1,0 +1,64 @@
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:cercanos}
+    ✗ 'p(95)<1000' p(95)=43.24s
+
+    http_req_duration{name:estado-operativo}
+    ✗ 'p(95)<1000' p(95)=18.22s
+
+    http_req_duration{name:estimacion}
+    ✗ 'p(95)<1000' p(95)=18.59s
+
+    http_req_duration{name:reserva}
+    ✗ 'p(95)<1000' p(95)=11.35s
+
+    http_req_duration{name:ubicacion}
+    ✗ 'p(95)<1000' p(95)=18.72s
+
+    http_req_duration{tipo:api}
+    ✗ 'p(95)<1000' p(95)=24.7s
+
+    http_req_failed{tipo:api}
+    ✓ 'rate<0.01' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 1304    11.355278/s
+    checks_succeeded...: 100.00% 1304 out of 1304
+    checks_failed......: 0.00%   0 out of 1304
+
+    ✓ token obtenido
+    ✓ ubicacion 200/201
+    ✓ estado 200/201
+    ✓ cercanos 200
+    ✓ reserva 200/201
+    ✓ estimacion 200
+
+    HTTP
+    http_req_duration..............: avg=6.53s  min=191.67ms med=1.36s    p(90)=18.83s p(95)=24.69s p(99)=43.22s max=45.92s
+      { expected_response:true }...: avg=6.53s  min=191.67ms med=1.36s    p(90)=18.83s p(95)=24.69s p(99)=43.22s max=45.92s
+      { name:cercanos }............: avg=17.91s min=467.56ms med=16.2s    p(90)=42.04s p(95)=43.24s p(99)=45.33s max=45.92s
+      { name:estado-operativo }....: avg=3.35s  min=194.93ms med=1.15s    p(90)=10.75s p(95)=18.22s p(99)=18.96s max=19.65s
+      { name:estimacion }..........: avg=2.55s  min=192.59ms med=1.01s    p(90)=5.13s  p(95)=18.59s p(99)=19.27s max=19.77s
+      { name:reserva }.............: avg=2.04s  min=194.07ms med=866.81ms p(90)=2.44s  p(95)=11.35s p(99)=17.59s max=17.74s
+      { name:ubicacion }...........: avg=7.03s  min=191.67ms med=1.28s    p(90)=18.51s p(95)=18.72s p(99)=18.95s max=19.78s
+      { tipo:api }.................: avg=6.53s  min=191.67ms med=1.36s    p(90)=18.83s p(95)=24.7s  p(99)=43.22s max=45.92s
+    http_req_failed................: 0.00%  0 out of 1304
+      { tipo:api }.................: 0.00%  0 out of 1302
+    http_reqs......................: 1304   11.355278/s
+
+    EXECUTION
+    iteration_duration.............: avg=33.36s min=2.48s    med=37.75s   p(90)=59.98s p(95)=1m2s   p(99)=1m5s   max=1m10s 
+    iterations.....................: 248    2.159593/s
+    vus............................: 13     min=0         max=100
+    vus_max........................: 100    min=100       max=100
+
+    NETWORK
+    data_received..................: 1.0 MB 9.1 kB/s
+    data_sent......................: 1.7 MB 15 kB/s
+
+
+

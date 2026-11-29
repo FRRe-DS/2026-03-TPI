@@ -3,7 +3,7 @@
 export LC_NUMERIC=C
 # Uso: ./k6/metricas-aws.sh  (usa los archivos k6/resultados/aws/<app>-<vus>.inicio/.fin)
 PROM=${PROM:-http://localhost:9091}
-DIR=$(cd "$(dirname "$0")" && pwd)/resultados/aws
+DIR=${DIR:-$(cd "$(dirname "$0")" && pwd)/resultados/aws}
 
 q() { # consulta en rango y devuelve "max promedio"
   curl -s "$PROM/api/v1/query_range" --data-urlencode "query=$1" -d start="$2" -d end="$3" -d step=15 |
