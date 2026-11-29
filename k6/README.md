@@ -77,7 +77,7 @@ corridas: `resultados/aws/dashboard-g03-carga.png`.
 ## Hallazgos
 
 1. **"Cercanos" es el cuello de botella.** Sin ese pedido la app sostiene ~200 pedidos/s; con él baja a ~20.
-   En cada búsqueda lista **todas** las ubicaciones de Redis (la traza de un pedido muestra 388 `SCAN`), calcula la
+   En cada búsqueda lista **todas** las ubicaciones de Redis (la traza de un pedido muestra 194 `SCAN`; Tempo muestra cada span dos veces), calcula la
    distancia en Python para cada una y, por cada candidato, hace dos consultas a M3 (`/estado` y
    `/vehiculos/{id}`), una detrás de otra. El costo crece con el total de conductores.
 2. **La API corre en un solo proceso, y cercanos arrastra a todos los pasos.** Uvicorn sin workers usa ~1 núcleo
