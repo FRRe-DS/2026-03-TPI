@@ -1,0 +1,5 @@
+corrida    pedidos/s    p95 servidor   p95 cercanos     CPU (nucleos)    memoria MB     ubicaciones  reservas
+g03-1000   20.8         10000 ms       s/d              max 0.12 / prom 0.03 95             0            conflicto=0 creada=0 liberada=0
+g03-100    23.4         10000 ms       10.00 s          max 1.11 / prom 0.93 144            508          conflicto=0 creada=438 liberada=0
+g03-500    0.0          s/d            s/d              max 0.02 / prom 0.01 47             0            conflicto=0 creada=0 liberada=0
+g03-50     24.1         7171 ms        9.69 s           max 1.11 / prom 0.52 134            475          conflicto=0 creada=442 liberada=0
