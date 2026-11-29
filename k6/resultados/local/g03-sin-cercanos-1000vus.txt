@@ -1,0 +1,43 @@
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{tipo:api}
+    ✗ 'p(95)<1000' p(95)=5.98s
+
+    http_req_failed{tipo:api}
+    ✓ 'rate<0.01' rate=0.00%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 14556   210.853969/s
+    checks_succeeded...: 100.00% 14556 out of 14556
+    checks_failed......: 0.00%   0 out of 14556
+
+    ✓ token obtenido
+    ✓ ubicacion 200/201
+    ✓ estado 200/201
+    ✓ reserva 200/201
+    ✓ estimacion 200
+
+    HTTP
+    http_req_duration..............: avg=3.13s  min=2.66ms med=2.99s  p(90)=5.81s  p(95)=5.96s  p(99)=6.13s  max=6.31s 
+      { expected_response:true }...: avg=3.13s  min=2.66ms med=2.99s  p(90)=5.81s  p(95)=5.96s  p(99)=6.13s  max=6.31s 
+      { tipo:api }.................: avg=3.63s  min=2.78ms med=3.52s  p(90)=5.86s  p(95)=5.98s  p(99)=6.14s  max=6.31s 
+    http_req_failed................: 0.00%  0 out of 14556
+      { tipo:api }.................: 0.00%  0 out of 12556
+    http_reqs......................: 14556  210.853969/s
+
+    EXECUTION
+    iteration_duration.............: avg=15.31s min=1.02s  med=17.95s p(90)=21.27s p(95)=21.41s p(99)=21.65s max=21.78s
+    iterations.....................: 2934   42.501068/s
+    vus............................: 109    min=24         max=1000
+    vus_max........................: 1000   min=1000       max=1000
+
+    NETWORK
+    data_received..................: 8.1 MB 117 kB/s
+    data_sent......................: 17 MB  246 kB/s
+
+
+
