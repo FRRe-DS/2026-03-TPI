@@ -123,34 +123,32 @@ def test_busqueda_persiste_consulta_y_respeta_contrato(cliente_test):
             reserva.save()
             reserva.expire(600)
 
-        respuestas_m3 = []
-        for conductor_id in (conductor_sin_reserva, conductor_liberado):
-            respuestas_m3.extend(
-                [
-                    Mock(
-                        status_code=200,
-                        text="",
-                        json=Mock(
-                            return_value={
-                                "estado": "DISPONIBLE",
-                                "id_vehiculo_activo": f"vehiculo-{conductor_id}",
-                            }
-                        ),
-                    ),
-                    Mock(
-                        status_code=200,
-                        text="",
-                        json=Mock(
-                            return_value={
+        cliente_m3 = MagicMock()
+        cliente_m3.get.return_value = Mock(
+            status_code=200,
+            text="",
+            json=Mock(
+                return_value=[
+                    {
+                        "id": str(conductor_id),
+                        "estado": "DISPONIBLE",
+                        "habilitacion": "APROBADA",
+                        "id_vehiculo_activo": f"vehiculo-{conductor_id}",
+                        "vehiculos": [
+                            {
+                                "id": f"vehiculo-{conductor_id}",
                                 "tipo": "AUTO",
                                 "habilitacion": "APROBADA",
                             }
-                        ),
-                    ),
+                        ],
+                    }
+                    for conductor_id in (
+                        conductor_sin_reserva,
+                        conductor_liberado,
+                    )
                 ]
-            )
-        cliente_m3 = MagicMock()
-        cliente_m3.get.side_effect = respuestas_m3
+            ),
+        )
 
         with (
             patch.object(
@@ -191,7 +189,14 @@ def test_busqueda_persiste_consulta_y_respeta_contrato(cliente_test):
         assert all(c["tipo_vehiculo"] == "AUTO" for c in candidatos)
         assert all(c["eta_retiro_minutos"] >= 1 for c in candidatos)
         datetime.fromisoformat(cuerpo["generado_en"].replace("Z", "+00:00"))
-        assert cliente_m3.get.call_count == 4
+        cliente_m3.get.assert_called_once_with(
+            "/conductores",
+            params={
+                "estado": "DISPONIBLE",
+                "habilitado": "true",
+                "tipo_vehiculo": "AUTO",
+            },
+        )
     finally:
         for conductor_id in conductores:
             UbicacionesCond.delete(str(conductor_id))
