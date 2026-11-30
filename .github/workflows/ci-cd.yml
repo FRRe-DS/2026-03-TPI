@@ -104,8 +104,8 @@ jobs:
         run: python3 e2e/flujo.py --realm keycloak/realm-config/ds-2026-realm.json
       - name: Verificar frontend y proxy hacia la API
         run: |
-          curl --fail --silent http://127.0.0.1:3000/ | grep -qi "<html"
-          curl --fail --silent http://127.0.0.1:3000/health/ready | grep -q "READY"
+          curl --fail --silent http://127.0.0.1:3002/ | grep -qi "<html"
+          curl --fail --silent http://127.0.0.1:3002/health/ready | grep -q "READY"
       - name: Mostrar logs si algo fallo
         if: failure()
         run: |
