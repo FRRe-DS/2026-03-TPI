@@ -1,6 +1,5 @@
 #TODO: para los test unitarios o de integracion parcial, hacer mock del consumo M3.
 #TODO: para los test de integracion docker, tener en cuenta las direcciones internas del contenedor en el entorno, asi como las url,realms,networks, nombres de contenedores.
-#TODO: ver posibilidad de aumentar las cantidades minimas de conductores en varios radios, para no abortar o evitar situaciones que pocos candidatos no acepten trabajo y se cree situacion de inviabilidad de solicitud para pedir mas.
 from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
@@ -18,7 +17,7 @@ logger=logging.getLogger(__name__)
 RADIOS_PROGRESIVOS = [5.0, 6.5, 8.0, 9.5]
 
 M3_BASE_URL = os.getenv("M3_BASE_URL", "http://localhost:8080/api/v1").rstrip("/")
-M3_TIMEOUT_SECONDS = float(os.getenv("M3_TIMEOUT_SECONDS", "2.5"))
+M3_TIMEOUT_SECONDS = float(os.getenv("M3_TIMEOUT_SECONDS", "1.5"))
 KEYCLOAK_TOKEN_URL = os.getenv("KEYCLOAK_TOKEN_URL","http://localhost:8080/realms/ds-2026-realm/protocol/openid-connect/token",).strip()
 M3_CLIENT_ID_ACTUAL = os.getenv("M3_KEYCLOAK_CLIENT_ID", "").strip()
 if M3_CLIENT_ID_ACTUAL:
@@ -67,68 +66,76 @@ def _construir_headers_m3() -> dict[str, str]:
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
-# refactorizacion que reemplaza las llamadas 1-a-1 por una sola consulta GET /conductores
-def _obtener_ids_candidatos_validos_m3(client: httpx.Client,tipo_vehiculo_requerido: VehiculosSoportados,trace_id: str,) -> set[str]:
-    #normalizamos el tipo de vehículo (AUTO / MOTO) para mandarlo como query param y comparar
-    tipo_esperado = (tipo_vehiculo_requerido.value if hasattr(tipo_vehiculo_requerido, "value") else str(tipo_vehiculo_requerido)    )
 
+def _verificar_candidato_m3(client: httpx.Client,conductor_id: UUID,tipo_vehiculo_requerido: VehiculosSoportados,trace_id: str,) -> bool:
+    
+    """
+    Valida de forma atómica contra M3
+    1) Estado operativo == DISPONIBLE y vehículo activo presente.
+    2) Vehículo activo con habilitación APROBADA y tipo coincidente con el requerido.
+    Ante fallo de red, timeout o error de M3 en este candidato, registra en servidor y retorna False
+    para descartar al candidato sin abortar toda la búsqueda.
+    """
     try:
-        #una sola petición HTTP a M3 pidiendo conductores DISPONIBLES y HABILITADOS del tipo requerido
-        resp = client.get("/conductores",params={"estado": "DISPONIBLE","habilitado": "true","tipo_vehiculo": tipo_esperado,},)
-        if resp.status_code >= 400:
-            logger.warning("[trace_id=%s]|Respuesta no exitosa de M3 en GET /conductores|status=%s|body=%s",
-                trace_id,resp.status_code,resp.text[:200],)
-            return set()
+        # Paso 1: Verificar disponibilidad real del conductor
+        resp_estado = client.get(f"/conductores/{conductor_id}/estado")
+        if resp_estado.status_code == 404:
+            logger.debug("[trace_id=%s]|Candidato no encontrado en M3 al consultar estado|conductor_id=%s",trace_id,conductor_id,)
+            return False
 
-        data = resp.json()
-        if not isinstance(data, list):
-            logger.warning("[trace_id=%s]|Respuesta inesperada de M3 en GET /conductores (no es lista)|tipo=%s",
-                trace_id,type(data).__name__,)
-            return set()
+        if resp_estado.status_code >= 400:
+            logger.warning("[trace_id=%s]|Respuesta no exitosa de M3 en /estado|conductor_id=%s|status=%s|body=%s",
+                trace_id,conductor_id,resp_estado.status_code,resp_estado.text[:200],)
+            return False
 
-        #filtramos en memoria los conductores que realmente tienen vehículo activo válido y aprobado
-        ids_validos: set[str] = set()
-        for conductor in data:
-            if not isinstance(conductor, dict):
-                continue
+        data_estado = resp_estado.json()
+        estado_operativo = data_estado.get("estado")
+        id_vehiculo_activo = data_estado.get("id_vehiculo_activo")
 
-            conductor_id_raw = conductor.get("id")
-            if not conductor_id_raw:
-                continue
+        if estado_operativo != "DISPONIBLE" or not id_vehiculo_activo:
+            logger.debug("[trace_id=%s]|Candidato descartado por estado o sin vehículo activo en M3|conductor_id=%s|estado=%s|vehiculo_activo=%s",
+                trace_id,conductor_id,estado_operativo,id_vehiculo_activo,)
+            return False
 
-            estado = conductor.get("estado")
-            habilitacion = conductor.get("habilitacion")
-            vehiculo_activo_id = conductor.get("id_vehiculo_activo")
+        # Paso 2: Verificar que el vehículo activo sea adecuado y esté habilitado
+        resp_vehiculo = client.get(f"/conductores/{conductor_id}/vehiculos/{id_vehiculo_activo}")
+        if resp_vehiculo.status_code == 404:
+            logger.debug("[trace_id=%s]|Vehículo activo no encontrado en M3|conductor_id=%s|vehiculo_id=%s",
+                trace_id,conductor_id,id_vehiculo_activo,)
+            return False
 
-            if estado != "DISPONIBLE" or habilitacion != "APROBADA" or not vehiculo_activo_id:
-                continue
+        if resp_vehiculo.status_code >= 400:
+            logger.warning("[trace_id=%s]|Respuesta no exitosa de M3 en /vehiculos|conductor_id=%s|vehiculo_id=%s|status=%s|body=%s",
+                trace_id,conductor_id,id_vehiculo_activo,resp_vehiculo.status_code,resp_vehiculo.text[:200],)
+            return False
 
-            vehiculos = conductor.get("vehiculos") or []
-            vehiculo_valido = any(
-                isinstance(v, dict)
-                and str(v.get("id")) == str(vehiculo_activo_id)
-                and v.get("tipo") == tipo_esperado
-                and v.get("habilitacion") == "APROBADA"
-                for v in vehiculos
-            )
+        data_vehiculo = resp_vehiculo.json()
+        tipo_vehiculo_m3 = data_vehiculo.get("tipo")
+        habilitacion_vehiculo = data_vehiculo.get("habilitacion")
 
-            if vehiculo_valido:
-                ids_validos.add(str(conductor_id_raw))
+        tipo_esperado = (tipo_vehiculo_requerido.value if hasattr(tipo_vehiculo_requerido, "value") else str(tipo_vehiculo_requerido))
 
-        return ids_validos
+        if tipo_vehiculo_m3 != tipo_esperado or habilitacion_vehiculo != "APROBADA":
+            logger.debug("[trace_id=%s]|Vehículo no cumple tipo o habilitación en M3|conductor_id=%s|vehiculo_id=%s|tipo=%s (esperado=%s)|habilitacion=%s",
+                trace_id,conductor_id,id_vehiculo_activo,tipo_vehiculo_m3,tipo_esperado,habilitacion_vehiculo,)
+            return False
+
+        logger.debug("[trace_id=%s]|Candidato validado en M3|conductor_id=%s|vehiculo_id=%s|tipo=%s",
+            trace_id,conductor_id,id_vehiculo_activo,tipo_vehiculo_m3,)
+        return True
 
     except httpx.TimeoutException as e:
-        logger.warning("[trace_id=%s]|Timeout consultando M3 en lote (GET /conductores)|detalle=%s",
-            trace_id,e,)
-        return set()
+        logger.warning("[trace_id=%s]|Timeout consultando M3 para candidato, se descarta|conductor_id=%s|detalle=%s",
+            trace_id,conductor_id,e,)
+        return False
     except httpx.HTTPError as e:
-        logger.warning("[trace_id=%s]|Error de red/HTTP consultando M3 en lote (GET /conductores)|tipo=%s|detalle=%s",
-            trace_id,type(e).__name__,e,)
-        return set()
+        logger.warning("[trace_id=%s]|Error de red/HTTP consultando M3 para candidato, se descarta|conductor_id=%s|tipo=%s|detalle=%s",
+            trace_id,conductor_id,type(e).__name__,e,)
+        return False
     except Exception as e:
-        logger.exception("[trace_id=%s]|Error inesperado consultando M3 en lote (GET /conductores)|tipo=%s|detalle=%s",
-            trace_id,type(e).__name__,e,)
-        return set()
+        logger.exception("[trace_id=%s]|Error inesperado validando candidato en M3, se descarta|conductor_id=%s|tipo=%s|detalle=%s",
+            trace_id,conductor_id,type(e).__name__,e,)
+        return False
 
 class CandidatosCercanos:
     @staticmethod
@@ -168,38 +175,30 @@ class CandidatosCercanos:
                 continue
         
         candidatos_finales: List[Candidatos] = []
-        # radio_aplicado por defecto el maximo si es que no encuentra absolutamente nada
+        # radio_aplicado por defecto al máximo (si no hay candidatos en ningún radio)
         radio_aplicado = RADIOS_PROGRESIVOS[-1]
         #preparamos headers y variables de timeout para consumir M3
         timeout = httpx.Timeout(M3_TIMEOUT_SECONDS)
         headers = _construir_headers_m3()
 
-        #calculamos la distancia una sola vez por ubicación y ordenamos de menor a mayor distancia
-        punto_origen = (query.origen_latitud, query.origen_longitud)
-        ubicaciones_con_distancia = []
-        for ubicacion in todas_ubicaciones:
-            punto_conductor = (ubicacion.geo.latitud, ubicacion.geo.longitud)
-            distancia_km = geodesic(punto_origen, punto_conductor).kilometers
-            ubicaciones_con_distancia.append((distancia_km, ubicacion))
-
-        #ordenamos de más cercano a más lejano antes de filtrar por radio, Redis y lote M3
-        ubicaciones_con_distancia.sort(key=lambda item: item[0])
-
         with httpx.Client(base_url=M3_BASE_URL, headers=headers, timeout=timeout) as m3_client:
-            # pedimos el lote de conductores válidos UNA sola vez antes del bucle de radios
-            ids_validos_m3 = _obtener_ids_candidatos_validos_m3(client=m3_client,tipo_vehiculo_requerido=query.tipo_vehiculo,trace_id=trace_id,)
             for radio_km in RADIOS_PROGRESIVOS:
                 candidatos_radio: List[Candidatos] = []
-
-                #iteramos sobre las ubicaciones ya ordenadas por distancia
-                for distancia_km, ubicacion in ubicaciones_con_distancia:
+        
+                for ubicacion in todas_ubicaciones:
                     conductor_id = ubicacion.conductor_id
-
+                    lat_cond = ubicacion.geo.latitud
+                    lon_cond = ubicacion.geo.longitud
+        
+                    punto_origen = (query.origen_latitud, query.origen_longitud)
+                    punto_conductor = (lat_cond, lon_cond)
+                    distancia_km = geodesic(punto_origen, punto_conductor).kilometers
+        
                     if distancia_km > radio_km:
                         logger.debug("[trace_id=%s]|Candidato encontrado pero fuera del radio de busqueda|conductor_id=%s|distancia_km=%.2f|radio_km=%.2f",
                             trace_id,conductor_id,distancia_km,radio_km,)
                         continue
-
+    
                     try:
                         estado_op = CacheEstOp.get(str(conductor_id))
                         connected = getattr(estado_op, "connected", False)
@@ -237,24 +236,24 @@ class CandidatosCercanos:
                         logger.exception("[trace_id=%s]|No se pudo acceder a registro de reservas|Tipo= %s|Detalle= %s",
                             trace_id,type(e).__name__,e,)
                         continue
-
-                    #en lugar de llamar a M3 por cada candidato, comprobamos si su ID vino válido en el lote
-                    if str(conductor_id) not in ids_validos_m3:
-                        logger.info("[trace_id=%s]|Candidato descartado tras validación en lote con M3|conductor_id=%s",
+        
+                    # Pasos 1, 2, 3 y 4 contra M3
+                    if not _verificar_candidato_m3(
+                        client=m3_client,conductor_id=conductor_id,tipo_vehiculo_requerido=query.tipo_vehiculo,
+                        trace_id=trace_id,):
+                        logger.info("[trace_id=%s]|Candidato descartado tras validación síncrona con M3|conductor_id=%s",
                             trace_id,conductor_id,)
                         continue
-
+        
                     eta_estimado = max(1, round(distancia_km * 3))
                     candidato = Candidatos(
                         conductor_id=conductor_id,
                         distancia_origen_km=round(distancia_km, 2),
                         eta_retiro_minutos=eta_estimado,
-                        tipo_vehiculo=query.tipo_vehiculo,)
+                        tipo_vehiculo=query.tipo_vehiculo,
+                    )
                     candidatos_radio.append(candidato)
-                    #si ya tenemos query.limite candidatos (ya ordenados por cercanía), cortamos acá
-                    if query.limite and len(candidatos_radio) >= query.limite:
-                        break
-
+        
                 if candidatos_radio:
                     candidatos_finales = candidatos_radio
                     radio_aplicado = radio_km

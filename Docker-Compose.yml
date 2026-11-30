@@ -87,8 +87,6 @@ services: # palabra reservada que indica que todo lo de abajo identado dentro de
       - ./alembic:/tpim4/alembic            # Sincroniza la carpeta alembic para migraciones
       - ./alembic.ini:/tpim4/alembic.ini    # Sincroniza el archivo de configuración
       - ./tests:/tpim4/tests #sincroniza la carpeta de pruebas
-      - ./logs_config:/tpim4/logs_config                  # <--- CAMBIO 1 (línea 89): monta tu código de logs_config.py
-      - ./logs_arch:/var/log/m4               # <--- CAMBIO 2 (línea 90): carpeta en Windows donde aparecerá m4.log
     env_file:
       - .env
     environment:
@@ -97,11 +95,8 @@ services: # palabra reservada que indica que todo lo de abajo identado dentro de
       # Pasamos explícitamente las variables de red interna para que Python sepa dónde buscar la Redis cache
       - REDIS_HOST=${REDIS_HOST}
       - REDIS_PORT=${REDIS_PORT}
-      - LOG_DIR=/var/log/m4
-      - PYTHONPATH=/tpim4
     networks:
       - global_network
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 volumes: #declaracion de volumenes, es decir, donde se guardara la informacion de la base de datos, para que no se pierda al apagar el contenedor
   m4db: #nombre del volumen que se crea, es el que se ve en la terminal, es el que se ve en docker volume ls

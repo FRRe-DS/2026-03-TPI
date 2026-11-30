@@ -28,7 +28,7 @@ from app.servicios.manejarReserva import ReservaService
 from app.seguridad.idempotenciaManager import verificar_idempotencia,guardar_respuesta_idempotente
 from app.seguridad.authManager import verificar_roles
 from app.seguridad.rate_limit_config import verificar_rate_limit
-from logs_config.logs_config import configurar_logging
+from app.logs.logs_config import configurar_logging
 from app.observabilidad import configurar_otel, instrumentar_app
 from app.observabilidad.request_id_middleware import RequestIdMiddleware
 
