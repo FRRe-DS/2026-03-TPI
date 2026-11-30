@@ -24,7 +24,7 @@ def servicio(cargar_aislado):
 
 def respuesta(status_code, payload=None):
     resp = Mock(status_code=status_code, text="respuesta M3")
-    resp.json.return_value = payload or {}
+    resp.json.return_value = {} if payload is None else payload
     return resp
 
 
@@ -67,20 +67,22 @@ def preparar_busqueda(servicio, ubicaciones, estados=None, reservas=None):
     servicio.CacheResTemp.get.side_effect = obtener_reserva
 
 
-def ejecutar_busqueda(servicio, query, verificacion=True):
+def ejecutar_busqueda(servicio, query, ids_validos=None):
     cliente = MagicMock()
+    if ids_validos is None:
+        ids_validos = {str(CONDUCTOR_1), str(CONDUCTOR_2), str(CONDUCTOR_3)}
     with (
         patch.object(
             servicio, "_construir_headers_m3", return_value={"Authorization": "Bearer test"}
         ),
         patch.object(servicio.httpx, "Client") as cliente_http,
         patch.object(
-            servicio, "_verificar_candidato_m3", return_value=verificacion
-        ) as verificar,
+            servicio, "_obtener_ids_candidatos_validos_m3", return_value=ids_validos
+        ) as obtener_ids_validos,
     ):
         cliente_http.return_value.__enter__.return_value = cliente
         resultado = servicio.CandidatosCercanos.buscar(query, TRACE_ID)
-    return resultado, cliente_http, verificar
+    return resultado, cliente_http, obtener_ids_validos
 
 
 def test_token_estatico_y_headers_no_consultan_keycloak(servicio):
@@ -157,112 +159,113 @@ def test_obtener_token_falla_si_no_hay_credenciales_ni_token(servicio):
         servicio._obtener_token_m3()
 
 
-def test_verificar_candidato_m3_valido(servicio):
-    client = Mock()
-    client.get.side_effect = [
-        respuesta(
-            200,
-            {"estado": "DISPONIBLE", "id_vehiculo_activo": "vehiculo-1"},
-        ),
-        respuesta(
-            200,
-            {"tipo": "AUTO", "habilitacion": "APROBADA"},
-        ),
-    ]
-
-    assert servicio._verificar_candidato_m3(
-        client, CONDUCTOR_1, VehiculosSoportados.AUTO, TRACE_ID
-    )
-    assert [call.args[0] for call in client.get.call_args_list] == [
-        f"/conductores/{CONDUCTOR_1}/estado",
-        f"/conductores/{CONDUCTOR_1}/vehiculos/vehiculo-1",
-    ]
+def conductor_m3(conductor_id, **cambios):
+    conductor = {
+        "id": str(conductor_id),
+        "estado": "DISPONIBLE",
+        "habilitacion": "APROBADA",
+        "id_vehiculo_activo": "vehiculo-1",
+        "vehiculos": [
+            {
+                "id": "vehiculo-1",
+                "tipo": "AUTO",
+                "habilitacion": "APROBADA",
+            }
+        ],
+    }
+    conductor.update(cambios)
+    return conductor
 
 
-@pytest.mark.parametrize(
-    "etapa,status_code",
-    [("estado", 404), ("estado", 503), ("vehiculo", 404), ("vehiculo", 503)],
-)
-def test_verificar_candidato_descarta_respuestas_http_no_exitosas(
-    servicio, etapa, status_code
+def test_obtener_ids_candidatos_validos_m3_filtra_estado_habilitacion_vehiculo_activo_y_tipo(
+    servicio,
 ):
     client = Mock()
-    respuestas = [respuesta(200, {"estado": "DISPONIBLE", "id_vehiculo_activo": "v1"})]
-    if etapa == "estado":
-        respuestas = [respuesta(status_code)]
-    else:
-        respuestas.append(respuesta(status_code))
-    client.get.side_effect = respuestas
-
-    assert not servicio._verificar_candidato_m3(
-        client, CONDUCTOR_1, VehiculosSoportados.AUTO, TRACE_ID
+    client.get.return_value = respuesta(
+        200,
+        [
+            conductor_m3(CONDUCTOR_1),
+            conductor_m3(CONDUCTOR_2, estado="OCUPADO"),
+            conductor_m3(CONDUCTOR_3, habilitacion="PENDIENTE"),
+            conductor_m3(
+                UUID("00000000-0000-0000-0000-000000000004"),
+                id_vehiculo_activo="vehiculo-inexistente",
+            ),
+            conductor_m3(
+                UUID("00000000-0000-0000-0000-000000000005"),
+                vehiculos=[
+                    {
+                        "id": "vehiculo-1",
+                        "tipo": "MOTO",
+                        "habilitacion": "APROBADA",
+                    }
+                ],
+            ),
+            conductor_m3(
+                UUID("00000000-0000-0000-0000-000000000006"),
+                vehiculos=[
+                    {
+                        "id": "vehiculo-1",
+                        "tipo": "AUTO",
+                        "habilitacion": "PENDIENTE",
+                    }
+                ],
+            ),
+        ],
     )
-    assert client.get.call_count == len(respuestas)
+
+    assert servicio._obtener_ids_candidatos_validos_m3(
+        client, VehiculosSoportados.AUTO, TRACE_ID
+    ) == {str(CONDUCTOR_1)}
+    client.get.assert_called_once_with(
+        "/conductores",
+        params={
+            "estado": "DISPONIBLE",
+            "habilitado": "true",
+            "tipo_vehiculo": "AUTO",
+        },
+    )
 
 
-@pytest.mark.parametrize(
-    "estado",
-    [
-        {"estado": "OCUPADO", "id_vehiculo_activo": "v1"},
-        {"estado": "DISPONIBLE", "id_vehiculo_activo": None},
-    ],
-)
-def test_verificar_candidato_descarta_estado_no_disponible_o_sin_vehiculo(
-    servicio, estado
+@pytest.mark.parametrize("status_code", [404, 500, 503])
+def test_obtener_ids_candidatos_validos_m3_descarta_respuestas_http_no_exitosas(
+    servicio, status_code
 ):
     client = Mock()
-    client.get.return_value = respuesta(200, estado)
+    client.get.return_value = respuesta(status_code)
 
-    assert not servicio._verificar_candidato_m3(
-        client, CONDUCTOR_1, VehiculosSoportados.AUTO, TRACE_ID
-    )
-    client.get.assert_called_once_with(f"/conductores/{CONDUCTOR_1}/estado")
+    assert servicio._obtener_ids_candidatos_validos_m3(
+        client, VehiculosSoportados.AUTO, TRACE_ID
+    ) == set()
+    client.get.assert_called_once()
+
+
+def test_obtener_ids_candidatos_validos_m3_descarta_payload_no_lista(servicio):
+    client = Mock()
+    client.get.return_value = respuesta(200, {"conductores": []})
+
+    assert servicio._obtener_ids_candidatos_validos_m3(
+        client, VehiculosSoportados.AUTO, TRACE_ID
+    ) == set()
 
 
 @pytest.mark.parametrize(
-    "vehiculo",
+    "error",
     [
-        {"tipo": "MOTO", "habilitacion": "APROBADA"},
-        {"tipo": "AUTO", "habilitacion": "PENDIENTE"},
+        httpx.TimeoutException("timeout"),
+        httpx.ConnectError("fallo HTTP"),
+        RuntimeError("fallo inesperado"),
     ],
 )
-def test_verificar_candidato_descarta_vehiculo_incompatible_o_no_aprobado(
-    servicio, vehiculo
+def test_obtener_ids_candidatos_validos_m3_es_resiliente_a_excepciones(
+    servicio, error
 ):
     client = Mock()
-    client.get.side_effect = [
-        respuesta(200, {"estado": "DISPONIBLE", "id_vehiculo_activo": "v1"}),
-        respuesta(200, vehiculo),
-    ]
+    client.get.side_effect = error
 
-    assert not servicio._verificar_candidato_m3(
-        client, CONDUCTOR_1, VehiculosSoportados.AUTO, TRACE_ID
-    )
-
-
-@pytest.mark.parametrize(
-    "etapa,error",
-    [
-        ("estado", httpx.TimeoutException("timeout")),
-        ("estado", httpx.ConnectError("fallo HTTP")),
-        ("estado", RuntimeError("fallo inesperado")),
-        ("vehiculo", httpx.TimeoutException("timeout")),
-        ("vehiculo", httpx.ConnectError("fallo HTTP")),
-        ("vehiculo", RuntimeError("fallo inesperado")),
-    ],
-)
-def test_verificar_candidato_es_resiliente_a_excepciones(servicio, etapa, error):
-    client = Mock()
-    estado_ok = respuesta(
-        200, {"estado": "DISPONIBLE", "id_vehiculo_activo": "v1"}
-    )
-    client.get.side_effect = (
-        [error] if etapa == "estado" else [estado_ok, error]
-    )
-
-    assert not servicio._verificar_candidato_m3(
-        client, CONDUCTOR_1, VehiculosSoportados.AUTO, TRACE_ID
-    )
+    assert servicio._obtener_ids_candidatos_validos_m3(
+        client, VehiculosSoportados.AUTO, TRACE_ID
+    ) == set()
 
 
 def test_buscar_expande_a_6_5_km_y_se_detiene_en_el_primer_radio_valido(servicio):
@@ -272,7 +275,7 @@ def test_buscar_expande_a_6_5_km_y_se_detiene_en_el_primer_radio_valido(servicio
         {str(CONDUCTOR_1): Mock(connected=True, available=True)},
     )
 
-    resultado, cliente_http, verificar = ejecutar_busqueda(
+    resultado, cliente_http, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -284,7 +287,11 @@ def test_buscar_expande_a_6_5_km_y_se_detiene_en_el_primer_radio_valido(servicio
     assert resultado.radio_aplicado_km == 6.5
     assert [c.conductor_id for c in resultado.conductores] == [CONDUCTOR_1]
     cliente_http.assert_called_once()
-    verificar.assert_called_once()
+    obtener_ids_validos.assert_called_once_with(
+        client=cliente_http.return_value.__enter__.return_value,
+        tipo_vehiculo_requerido=VehiculosSoportados.AUTO,
+        trace_id=TRACE_ID,
+    )
 
 
 def test_buscar_ordena_calcula_eta_y_aplica_limite(servicio):
@@ -298,7 +305,7 @@ def test_buscar_ordena_calcula_eta_y_aplica_limite(servicio):
         },
     )
 
-    resultado, _, verificar = ejecutar_busqueda(
+    resultado, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -317,12 +324,11 @@ def test_buscar_ordena_calcula_eta_y_aplica_limite(servicio):
         assert candidato.eta_retiro_minutos == max(
             1, round(candidato.distancia_origen_km * 3)
         )
-    assert [item.kwargs["conductor_id"] for item in verificar.call_args_list] == ids
-    assert all(
-        item.kwargs["tipo_vehiculo_requerido"] is VehiculosSoportados.AUTO
-        and item.kwargs["trace_id"] == TRACE_ID
-        for item in verificar.call_args_list
-    )
+    obtener_ids_validos.assert_called_once()
+    assert obtener_ids_validos.call_args.kwargs[
+        "tipo_vehiculo_requerido"
+    ] is VehiculosSoportados.AUTO
+    assert obtener_ids_validos.call_args.kwargs["trace_id"] == TRACE_ID
 
 
 @pytest.mark.parametrize(
@@ -345,7 +351,7 @@ def test_buscar_descarta_estado_operativo_invalido_o_ausente(servicio, estado_op
         {str(CONDUCTOR_1): estado},
     )
 
-    _, _, verificar = ejecutar_busqueda(
+    _, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -354,7 +360,7 @@ def test_buscar_descarta_estado_operativo_invalido_o_ausente(servicio, estado_op
         ),
     )
 
-    verificar.assert_not_called()
+    obtener_ids_validos.assert_called_once()
     servicio.CacheResTemp.get.assert_not_called()
 
 
@@ -365,7 +371,7 @@ def test_buscar_descarta_candidato_si_redis_no_disponible_en_cache_operativa(ser
         {str(CONDUCTOR_1): RedisConnectionError("redis caido")},
     )
 
-    _, _, verificar = ejecutar_busqueda(
+    _, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -374,7 +380,7 @@ def test_buscar_descarta_candidato_si_redis_no_disponible_en_cache_operativa(ser
         ),
     )
 
-    verificar.assert_not_called()
+    obtener_ids_validos.assert_called_once()
     servicio.CacheResTemp.get.assert_not_called()
 
 
@@ -392,7 +398,7 @@ def test_buscar_omite_ubicacion_expirada_y_procesa_los_demas_conductores(servici
         ubicacion(CONDUCTOR_2, 0.002),
     ]
 
-    resultado, _, verificar = ejecutar_busqueda(
+    resultado, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -406,7 +412,7 @@ def test_buscar_omite_ubicacion_expirada_y_procesa_los_demas_conductores(servici
         str(CONDUCTOR_1),
         str(CONDUCTOR_2),
     ]
-    verificar.assert_called_once()
+    obtener_ids_validos.assert_called_once()
 
 
 def test_buscar_falla_con_dependencia_no_disponible_si_redis_falla_al_leer_ubicacion(
@@ -444,7 +450,7 @@ def test_buscar_filtra_reservado_y_admite_liberado_o_sin_reserva(servicio):
         },
     )
 
-    resultado, _, verificar = ejecutar_busqueda(
+    resultado, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
@@ -457,7 +463,7 @@ def test_buscar_filtra_reservado_y_admite_liberado_o_sin_reserva(servicio):
         CONDUCTOR_2,
         CONDUCTOR_3,
     }
-    assert verificar.call_count == 2
+    obtener_ids_validos.assert_called_once()
 
 
 def test_buscar_agota_radios_progresivos_y_devuelve_vacio_en_9_5(servicio):
@@ -467,16 +473,16 @@ def test_buscar_agota_radios_progresivos_y_devuelve_vacio_en_9_5(servicio):
         {str(CONDUCTOR_1): Mock(connected=True, available=True)},
     )
 
-    resultado, _, verificar = ejecutar_busqueda(
+    resultado, _, obtener_ids_validos = ejecutar_busqueda(
         servicio,
         QueryCercanos(
             origen_latitud=0.0,
             origen_longitud=0.0,
             tipo_vehiculo=VehiculosSoportados.AUTO,
         ),
-        verificacion=False,
+        ids_validos=set(),
     )
 
     assert resultado.conductores == []
     assert resultado.radio_aplicado_km == 9.5
-    assert verificar.call_count == 4
+    obtener_ids_validos.assert_called_once()
