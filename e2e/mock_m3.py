@@ -1,134 +1,75 @@
-"""Simulador de M3 (Conductores y Vehiculos).
+"""Simulador de M3 (Conductores y Vehiculos), segun contratos/m3_conductores/openapi.yml.
 
-Soporta consulta en lote GET /api/v1/conductores acorde a la refactorizacion de M4,
-ademas de las rutas individuales de estado y vehiculo.
+Solo responde lo que consume M4: el estado del conductor y su vehiculo activo.
+Todos los conductores figuran DISPONIBLE, con un vehiculo APROBADA del tipo M3_MOCK_TIPO.
+Acepta cualquier identificador: M3 usa numeros y M4 usa UUID (falta acordarlo entre ambos).
 """
 import json
 import os
 import re
-import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlsplit
 
 TIPO = os.getenv("M3_MOCK_TIPO", "AUTO")
 PUERTO = int(os.getenv("M3_MOCK_PORT", "8090"))
-REDIS_HOST = os.getenv("REDIS_HOST", "m4cache")
-REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 
-COLECCION = re.compile(r"^/api/v1/conductores/?$")
+# El endpoint de lote no recibe IDs de M4; para el E2E se usa un ID estable.
+CONDUCTOR_E2E_ID = "00000000-0000-4000-8000-000000000003"
+
+CONDUCTORES = re.compile(r"^/api/v1/conductores$")
 ESTADO = re.compile(r"^/api/v1/conductores/([^/]+)/estado$")
 VEHICULO = re.compile(r"^/api/v1/conductores/([^/]+)/vehiculos/([^/]+)$")
-
-
-def _leer_conductores_redis() -> list[dict]:
-    """Lee ubicaciones guardadas en Redis para devolver los UUID reales del flujo E2E."""
-    try:
-        import redis
-    except ImportError:
-        return []
-
-    registros: list[dict] = []
-    vistos: set[str] = set()
-    try:
-        r = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True, socket_timeout=1.5)
-        for clave in r.scan_iter(match="*UbicacionesCond*"):
-            raw = r.get(clave)
-            if not raw:
-                continue
-            try:
-                doc = json.loads(raw)
-            except (ValueError, TypeError):
-                continue
-            cid = doc.get("conductor_id")
-            if not cid or str(cid) in vistos:
-                continue
-            vistos.add(str(cid))
-            geo = doc.get("geo") if isinstance(doc.get("geo"), dict) else {}
-            registros.append({
-                "id": str(cid),
-                "latitud": geo.get("latitud"),
-                "longitud": geo.get("longitud"),
-                "fecha_act_ubic": doc.get("timestamp_ubicacion"),
-            })
-    except Exception:
-        return []
-    return registros
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        parsed = urlparse(self.path)
-        ruta = parsed.path
-        params = parse_qs(parsed.query)
+        url = urlsplit(self.path)
+        ruta = url.path
 
-        # Endpoint GET /api/v1/conductores (listarConductores en openapiM3.yaml)
-        if COLECCION.match(ruta):
-            estado_param = (params.get("estado") or ["DISPONIBLE"])[0]
-            habilitado_param = (params.get("habilitado") or ["true"])[0].lower()
-            tipo_solicitado = (params.get("tipo_vehiculo") or [TIPO])[0]
+        if CONDUCTORES.match(ruta):
+            filtros = parse_qs(url.query)
+            estado = filtros.get("estado", [""])[0]
+            habilitado = filtros.get("habilitado", [""])[0].lower()
+            tipo_vehiculo = filtros.get("tipo_vehiculo", [""])[0]
 
-            # Si piden estado distinto de DISPONIBLE o habilitado false, devuelve lista vacía
-            if estado_param != "DISPONIBLE" or habilitado_param not in ("1", "true", "yes"):
+            if (
+                estado != "DISPONIBLE"
+                or habilitado != "true"
+                or tipo_vehiculo != TIPO
+            ):
                 return self._responder(200, [])
 
-            # Si envían latitud o longitud, valida que vengan juntas y en rango (según contrato)
-            lat_vals = params.get("latitud")
-            lon_vals = params.get("longitud")
-            if bool(lat_vals) != bool(lon_vals):
-                return self._responder(400, {"codigo": "SOLICITUD_INVALIDA", "mensaje": "latitud y longitud requieren enviarse juntas"})
-
-            bases = _leer_conductores_redis()
-            if not bases:
-                bases = [{
-                    "id": str(uuid.uuid4()),
-                    "latitud": -27.4511,
-                    "longitud": -58.9867,
-                    "fecha_act_ubic": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }]
-
-            # Devuelve un ARRAY de objetos compatible con ConductorConUbicacion y _obtener_ids_candidatos_validos_m3
-            respuesta = [
+            return self._responder(200, [
                 {
-                    "id": item["id"],
-                    "dni": "30123456",
-                    "nombre": "Mock",
-                    "apellido": "Conductor",
-                    "telefono": "+5491100000000",
-                    "email": "mock@example.com",
-                    "documentos": [],
-                    "habilitacion": "APROBADA",
+                    "id": CONDUCTOR_E2E_ID,
                     "estado": "DISPONIBLE",
-                    "id_vehiculo_activo": "1",
+                    "habilitacion": "APROBADA",
+                    "id_vehiculo_activo": "vehiculo-mock",
                     "vehiculos": [
                         {
-                            "id": "1",
-                            "tipo": tipo_solicitado,
+                            "id": "vehiculo-mock",
+                            "tipo": TIPO,
                             "habilitacion": "APROBADA",
                         }
                     ],
-                    "latitud": item.get("latitud"),
-                    "longitud": item.get("longitud"),
-                    "fecha_act_ubic": item.get("fecha_act_ubic"),
                 }
-                for item in bases
-            ]
-            return self._responder(200, respuesta)
+            ])
 
         coincidencia = ESTADO.match(ruta)
         if coincidencia:
             return self._responder(200, {
                 "id_conductor": coincidencia.group(1),
                 "estado": "DISPONIBLE",
-                "id_vehiculo_activo": "1",
+                "id_vehiculo_activo": 1,
                 "actualizado": datetime.now(timezone.utc).isoformat(),
             })
 
         if VEHICULO.match(ruta):
             return self._responder(200, {
-                "id_vehiculo": "1",
+                "id_vehiculo": 1,
                 "tipo": TIPO,
                 "habilitacion": "APROBADA",
             })

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from urllib import error, parse, request
 
 fallas = []
+CONDUCTOR_E2E_ID = "00000000-0000-4000-8000-000000000003"
 
 
 def llamar(metodo, url, token=None, cuerpo=None, encabezados=None, formulario=None):
@@ -76,7 +77,7 @@ def main():
     token_ubicacion = pedir_token(a.keycloak, realm, "grupo-03")  # rol ubicacion-be
     token_solicitud = pedir_token(a.keycloak, realm, "grupo-04")  # rol solicitud-be
 
-    conductor = str(uuid.uuid4())
+    conductor = CONDUCTOR_E2E_ID
     base = f"{a.api}/api/v1/conductores/{conductor}"
     cercanos = f"{a.api}/api/v1/conductores/cercanos?origen_latitud=-27.451&origen_longitud=-58.986&tipo_vehiculo=AUTO&limite=100"
     ruta = f"{a.api}/api/v1/rutas/estimacion?origen_latitud=-27.451&origen_longitud=-58.986&destino_latitud=-27.46&destino_longitud=-58.99"
