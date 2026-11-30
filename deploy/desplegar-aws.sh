@@ -12,6 +12,7 @@ compose=(docker compose -f deploy/compose.ambiente.yml -f deploy/compose.local.y
 "${compose[@]}" pull api m3-mock frontend
 "${compose[@]}" up -d --wait --wait-timeout 240
 curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+"${compose[@]}" exec -T --interactive=false frontend wget -q -T 5 -O /dev/null http://127.0.0.1:8080/health/ready
 printf '%s\n' "$IMAGE_TAG" > deploy/.deployed-image.tmp
 mv deploy/.deployed-image.tmp deploy/.deployed-image
 printf 'Despliegue completado: %s\n' "$IMAGE_TAG"

@@ -98,14 +98,18 @@ jobs:
           # Sin stack de observabilidad en el CI: no exportar OTLP
           OTEL_SDK_DISABLED=true
           EOF
+      - name: Reservar el puerto de Grafana
+        run: docker run --detach --rm --publish 127.0.0.1:3000:3000 --entrypoint sleep "$FRONTEND_IMAGE:ci" 900
       - name: Encender el ambiente (API, bases, Keycloak y simulador de M3)
         run: docker compose -f deploy/compose.ambiente.yml up -d --wait --wait-timeout 240
       - name: Correr la prueba
         run: python3 e2e/flujo.py --realm keycloak/realm-config/ds-2026-realm.json
       - name: Verificar frontend y proxy hacia la API
         run: |
-          curl --fail --silent http://127.0.0.1:3000/ | grep -qi "<html"
-          curl --fail --silent http://127.0.0.1:3000/health/ready | grep -q "READY"
+          frontend_binding=$(docker compose -f deploy/compose.ambiente.yml port frontend 8080)
+          frontend_url="http://127.0.0.1:${frontend_binding##*:}"
+          curl --fail --silent --show-error "$frontend_url/" | grep -qi "<html"
+          curl --fail --silent --show-error "$frontend_url/health/ready" | grep -q "READY"
       - name: Mostrar logs si algo fallo
         if: failure()
         run: |
