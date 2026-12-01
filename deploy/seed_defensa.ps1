@@ -27,8 +27,9 @@ $headers = @{ Authorization = "Bearer $($adminToken.access_token)" }
 
 $clients = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients" -Headers $headers
 $clientRoles = [ordered]@{
-    'grupo-04' = @('servicio', 'conductor-be', 'ubicacion-be', 'solicitud-be')
-    'grupo-13' = @('servicio', 'solicitud-be')
+    'grupo-02' = @('servicio', 'conductores-be', 'ubicacion-be', 'SERVICIO')
+    'grupo-04' = @('servicio', 'conductor-be', 'ubicacion-be', 'solicitud-be', 'SERVICIO')
+    'grupo-13' = @('servicio', 'solicitud-be', 'SERVICIO')
 }
 
 foreach ($clientEntry in $clientRoles.GetEnumerator()) {
@@ -87,6 +88,35 @@ foreach ($clientEntry in $clientRoles.GetEnumerator()) {
             -Headers $headers -ContentType 'application/json' -Body ($mapperBody | ConvertTo-Json -Depth 8 -Compress) | Out-Null
     }
 
+    if ($clientEntry.Key -ceq 'grupo-02') {
+        $audienceMapperName = 'm3-account-audience'
+        $audienceMapperBody = @{
+            name = $audienceMapperName
+            protocol = 'openid-connect'
+            protocolMapper = 'oidc-audience-mapper'
+            consentRequired = $false
+            config = @{
+                'included.client.audience' = 'account'
+                'id.token.claim' = 'false'
+                'access.token.claim' = 'true'
+            }
+        }
+        $clientMappers = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients/$($targetClient.id)/protocol-mappers/models" -Headers $headers
+        $audienceMapper = $clientMappers | Where-Object name -eq $audienceMapperName | Select-Object -First 1
+        if ($audienceMapper -and (
+            $audienceMapper.protocolMapper -ne $audienceMapperBody.protocolMapper -or
+            $audienceMapper.config.'included.client.audience' -ne $audienceMapperBody.config.'included.client.audience' -or
+            $audienceMapper.config.'access.token.claim' -ne $audienceMapperBody.config.'access.token.claim'
+        )) {
+            Invoke-RestMethod -Method Delete -Uri "$adminUrl/clients/$($targetClient.id)/protocol-mappers/models/$($audienceMapper.id)" -Headers $headers | Out-Null
+            $audienceMapper = $null
+        }
+        if (-not $audienceMapper) {
+            Invoke-RestMethod -Method Post -Uri "$adminUrl/clients/$($targetClient.id)/protocol-mappers/models" `
+                -Headers $headers -ContentType 'application/json' -Body ($audienceMapperBody | ConvertTo-Json -Depth 8 -Compress) | Out-Null
+        }
+    }
+
     $defaultScopes = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients/$($targetClient.id)/default-client-scopes" -Headers $headers
     $m2Scope = $defaultScopes | Where-Object name -eq 'm2-token' | Select-Object -First 1
     if ($m2Scope) {
@@ -112,39 +142,98 @@ $group13Client = $clients | Where-Object { $_.clientId -ceq 'grupo-13' } | Selec
 $group13Secret = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients/$($group13Client.id)/client-secret" -Headers $headers
 if ([string]::IsNullOrWhiteSpace($group13Secret.value)) { throw 'Keycloak did not return a secret for grupo-13.' }
 $env:M5_G13_CLIENT_SECRET = $group13Secret.value
+$group04Client = $clients | Where-Object { $_.clientId -ceq 'grupo-04' } | Select-Object -First 1
+if (-not $group04Client) { throw "Keycloak client 'grupo-04' was not found." }
+$group04Secret = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients/$($group04Client.id)/client-secret" -Headers $headers
+if ([string]::IsNullOrWhiteSpace($group04Secret.value)) { throw 'Keycloak did not return a secret for grupo-04.' }
+$env:G15_CLIENT_SECRET = $group04Secret.value
+$group02Client = $clients | Where-Object { $_.clientId -ceq 'grupo-02' } | Select-Object -First 1
+if (-not $group02Client) { throw "Keycloak client 'grupo-02' was not found." }
+$group02Secret = Invoke-RestMethod -Method Get -Uri "$adminUrl/clients/$($group02Client.id)/client-secret" -Headers $headers
+if ([string]::IsNullOrWhiteSpace($group02Secret.value)) { throw 'Keycloak did not return a secret for grupo-02.' }
+$env:G2_CLIENT_SECRET = $group02Secret.value
 
-Invoke-Compose up -d --remove-orphans --wait --wait-timeout 120 api m3-g15 frontend m5-g13
+Invoke-Compose up -d --remove-orphans --wait --wait-timeout 120 api m3-g02 frontend m5-g13
 Invoke-Compose exec -T m5-g13 python crear_tablas.py
 
-$updateSql = @"
-UPDATE conductor AS c
-SET estado = 'DISPONIBLE',
-    latitud = seed.latitud,
-    longitud = seed.longitud,
-    fecha_act_ubic = NOW(),
-    fecha_ultimo_cambio_estado = NOW(),
-    fecha_actualizacion = NOW()
-FROM (VALUES
-    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001'::uuid, -27.4511::double precision, -58.9867::double precision, 'AUTO'),
-    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002'::uuid, -27.4525::double precision, -58.9855::double precision, 'MOTO'),
-    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004'::uuid, -27.4518::double precision, -58.9872::double precision, 'AUTO')
-) AS seed(id_conductor, latitud, longitud, tipo_vehiculo)
-JOIN vehiculo AS v
-  ON v.id_conductor = seed.id_conductor
- AND v.tipo = seed.tipo_vehiculo
- AND v.estado_habilitacion = 'APROBADA'
-WHERE c.id_conductor = seed.id_conductor
-  AND v.id_vehiculo = c.id_vehiculo_activo
-  AND c.estado_habilitacion = 'APROBADA';
-"@
-Invoke-Compose exec -T m3g15db psql -U m3user -d m3db --set=ON_ERROR_STOP=1 -c $updateSql
+$seedSql = @"
+INSERT INTO drivers (id, identity_subject, display_name, qualification_status, first_name, last_name, version)
+VALUES
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'Ana Lopez', 'APPROVED', 'Ana', 'Lopez', 1),
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'Bruno Diaz', 'APPROVED', 'Bruno', 'Diaz', 1),
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003', 'Carla Gomez', 'PENDING', 'Carla', 'Gomez', 1),
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'Diego Ruiz', 'APPROVED', 'Diego', 'Ruiz', 1)
+ON CONFLICT (id) DO UPDATE SET
+    identity_subject = EXCLUDED.identity_subject,
+    display_name = EXCLUDED.display_name,
+    qualification_status = EXCLUDED.qualification_status,
+    first_name = EXCLUDED.first_name,
+    last_name = EXCLUDED.last_name,
+    version = EXCLUDED.version,
+    updated_at = NOW();
 
-$eligibleSql = "SELECT COUNT(*) FROM conductor c JOIN vehiculo v ON v.id_vehiculo=c.id_vehiculo_activo WHERE c.id_conductor IN ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004') AND c.estado='DISPONIBLE' AND c.estado_habilitacion='APROBADA' AND v.estado_habilitacion='APROBADA' AND ((c.id_conductor IN ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004') AND v.tipo='AUTO') OR (c.id_conductor='a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002' AND v.tipo='MOTO'))"
-$eligibleCount = (& docker compose -f $composeFile exec -T m3g15db psql -U m3user -d m3db -At --set=ON_ERROR_STOP=1 -c $eligibleSql).Trim()
+INSERT INTO vehicles (id, driver_id, vehicle_type, plate, make, model, model_year, qualification_status, driver_version)
+VALUES
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'AUTO', 'G02A001', 'Test', 'Auto', 2024, 'APPROVED', 1),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'MOTO', 'G02M002', 'Test', 'Moto', 2024, 'APPROVED', 1),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003', 'AUTO', 'G02A003', 'Test', 'Auto', 2024, 'PENDING', 1),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'AUTO', 'G02A004', 'Test', 'Auto', 2024, 'APPROVED', 1)
+ON CONFLICT (id) DO UPDATE SET
+    driver_id = EXCLUDED.driver_id,
+    vehicle_type = EXCLUDED.vehicle_type,
+    plate = EXCLUDED.plate,
+    make = EXCLUDED.make,
+    model = EXCLUDED.model,
+    model_year = EXCLUDED.model_year,
+    qualification_status = EXCLUDED.qualification_status,
+    driver_version = EXCLUDED.driver_version;
+
+INSERT INTO vehicle_services (vehicle_id, service_type)
+VALUES
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'AUTO'),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'MOTO'),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003', 'AUTO'),
+    ('b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'AUTO')
+ON CONFLICT (vehicle_id, service_type) DO NOTHING;
+
+INSERT INTO availability_intents (
+    id, driver_id, vehicle_id, connected, available, status, desired_version, applied_version, occupied
+)
+VALUES
+    ('c1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', 'b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', TRUE, TRUE, 'APPLIED', 1, 1, FALSE),
+    ('c1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', 'b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', TRUE, TRUE, 'APPLIED', 1, 1, FALSE),
+    ('c1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', 'b1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', TRUE, TRUE, 'APPLIED', 1, 1, FALSE)
+ON CONFLICT (driver_id) DO UPDATE SET
+    vehicle_id = EXCLUDED.vehicle_id,
+    connected = EXCLUDED.connected,
+    available = EXCLUDED.available,
+    status = EXCLUDED.status,
+    desired_version = EXCLUDED.desired_version,
+    applied_version = EXCLUDED.applied_version,
+    occupied = EXCLUDED.occupied,
+    updated_at = NOW();
+
+INSERT INTO driver_locations (driver_id, latitude, longitude, recorded_at)
+VALUES
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001', -27.4511, -58.9867, NOW()),
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002', -27.4525, -58.9855, NOW()),
+    ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004', -27.4518, -58.9872, NOW())
+ON CONFLICT (driver_id) DO UPDATE SET
+    latitude = EXCLUDED.latitude,
+    longitude = EXCLUDED.longitude,
+    recorded_at = EXCLUDED.recorded_at;
+
+DELETE FROM availability_intents WHERE driver_id = 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003';
+DELETE FROM driver_locations WHERE driver_id = 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003';
+"@
+Invoke-Compose exec -T m3g02db psql -U m3_user -d m3_db --set=ON_ERROR_STOP=1 -c $seedSql
+
+$eligibleSql = "SELECT COUNT(*) FROM availability_intents a JOIN drivers d ON d.id=a.driver_id JOIN vehicles v ON v.id=a.vehicle_id WHERE d.id IN ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004') AND a.connected AND a.available AND d.qualification_status='APPROVED' AND v.qualification_status='APPROVED' AND ((d.id IN ('a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001','a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004') AND v.vehicle_type='AUTO') OR (d.id='a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002' AND v.vehicle_type='MOTO'))"
+$eligibleCount = (& docker compose -f $composeFile exec -T m3g02db psql -U m3_user -d m3_db -At --set=ON_ERROR_STOP=1 -c $eligibleSql).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not verify eligible M3 drivers.' }
 if ([int]$eligibleCount -ne 3) { throw "Expected 2 approved, available AUTO drivers and 1 approved MOTO driver in M3; found $eligibleCount." }
-$carlaPendingSql = "SELECT COUNT(*) FROM conductor WHERE id_conductor='a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003' AND estado_habilitacion='PENDIENTE'"
-$carlaPendingCount = (& docker compose -f $composeFile exec -T m3g15db psql -U m3user -d m3db -At --set=ON_ERROR_STOP=1 -c $carlaPendingSql).Trim()
+$carlaPendingSql = "SELECT COUNT(*) FROM drivers WHERE id='a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003' AND qualification_status='PENDING' AND NOT EXISTS (SELECT 1 FROM availability_intents WHERE driver_id='a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003')"
+$carlaPendingCount = (& docker compose -f $composeFile exec -T m3g02db psql -U m3_user -d m3_db -At --set=ON_ERROR_STOP=1 -c $carlaPendingSql).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not verify that Carla remains pending in M3.' }
 if ([int]$carlaPendingCount -ne 1) { throw "Expected Carla to remain PENDIENTE in M3; found $carlaPendingCount matching rows." }
 
@@ -185,8 +274,32 @@ $encodedSeed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($redisSe
 $pythonCode = "import base64; exec(base64.b64decode('$encodedSeed'))"
 Invoke-Compose exec -T api python -c $pythonCode
 
+$m3IntegrationProbe = @'
+import json
+import httpx
+from app.servicios.candidatosCercanos import M3_BASE_URL, _construir_headers_m3
+
+response = httpx.get(
+    f"{M3_BASE_URL}/conductores",
+    headers=_construir_headers_m3(),
+    timeout=15,
+)
+try:
+    payload = response.json()
+except ValueError:
+    payload = response.text
+print(f"GET {M3_BASE_URL}/conductores status_code={response.status_code} json={json.dumps(payload, ensure_ascii=False)}")
+response.raise_for_status()
+if not isinstance(payload, list):
+    raise RuntimeError(f"M3 returned {type(payload).__name__}; expected a JSON list.")
+'@
+$encodedM3IntegrationProbe = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m3IntegrationProbe))
+$pythonM3IntegrationCommand = "import base64; exec(base64.b64decode('$encodedM3IntegrationProbe'))"
+Invoke-Compose exec -T api python -c $pythonM3IntegrationCommand
+
 $integrationProbe = @'
 import os
+import json
 import httpx
 import jwt
 from app.auth import obtener_token_servicio
@@ -212,21 +325,18 @@ m4_response = httpx.get(
     headers=headers,
     timeout=15,
 )
+m4_json = m4_response.json()
+print(f"GET {os.environ['M4_URL']}/api/v1/conductores/cercanos status_code={m4_response.status_code} json={json.dumps(m4_json, ensure_ascii=False)}")
 m4_response.raise_for_status()
-if len(m4_response.json().get("conductores", [])) < 2:
-    raise RuntimeError("M4 returned fewer than two seeded drivers to M5.")
+m4_ids = [driver.get("conductor_id") for driver in m4_json.get("conductores", [])]
+expected_auto_ids = [
+    "a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001",
+    "a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004",
+]
+if m4_ids != expected_auto_ids:
+    raise RuntimeError(f"M4 returned AUTO driver IDs {m4_ids}; expected exactly {expected_auto_ids}.")
 
-m3_response = httpx.get(
-    f"{os.environ['M3_URL']}/api/v1/conductores",
-    params={"estado": "DISPONIBLE", "habilitado": "true", "tipo_vehiculo": "AUTO"},
-    headers=headers,
-    timeout=15,
-)
-m3_response.raise_for_status()
-if len(m3_response.json()) < 2:
-    raise RuntimeError("M3 returned fewer than two eligible drivers to M5.")
-
-print(f"M5 service token verified; M4={m4_response.status_code} ({len(m4_response.json()['conductores'])} drivers), M3={m3_response.status_code} ({len(m3_response.json())} drivers).")
+print(f"M5 service token verified; M4={m4_response.status_code} ({len(m4_json['conductores'])} drivers).")
 '@
 $encodedIntegrationProbe = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($integrationProbe))
 $pythonIntegrationCommand = "import base64; exec(base64.b64decode('$encodedIntegrationProbe'))"
@@ -235,6 +345,7 @@ Invoke-Compose exec -T m5-g13 python -c $pythonIntegrationCommand
 $tokenRequest = @'
 import base64
 import json
+import os
 import urllib.parse
 import urllib.request
 
@@ -242,7 +353,7 @@ token_url = "http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-co
 form = urllib.parse.urlencode({
     "grant_type": "client_credentials",
     "client_id": "grupo-04",
-    "client_secret": "c91a5d72-3e84-4b16-8f20-a6d9c713e542",
+    "client_secret": os.environ["G15_CLIENT_SECRET"],
 }).encode()
 request = urllib.request.Request(token_url, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"})
 with urllib.request.urlopen(request, timeout=15) as response:
@@ -266,5 +377,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not obtain and validate the grupo-04 acc
 if ([string]::IsNullOrWhiteSpace($accessToken)) { throw 'Keycloak returned an empty access token.' }
 Set-Clipboard -Value $accessToken
 Remove-Item Env:\M5_G13_CLIENT_SECRET -ErrorAction SilentlyContinue
+Remove-Item Env:\G2_CLIENT_SECRET -ErrorAction SilentlyContinue
+Remove-Item Env:\G15_CLIENT_SECRET -ErrorAction SilentlyContinue
 
 Write-Output 'Defense seed completed; M5 database created, M5-G13 keycloak service token verified, and grupo-04 JWT copied to the Windows clipboard.'

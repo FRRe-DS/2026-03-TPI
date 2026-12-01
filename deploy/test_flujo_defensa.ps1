@@ -122,8 +122,12 @@ import urllib.request
 
 issuer = os.environ.get("KEYCLOAK_ISSUER", "http://keycloak-server:8080/realms/ds-2026-realm")
 token_url = os.environ.get("KEYCLOAK_TOKEN_URL") or issuer.rstrip("/") + "/protocol/openid-connect/token"
-client_id = os.environ.get("M3_KEYCLOAK_CLIENT_ID") or os.environ["KEYCLOAK_CLIENT_ID"]
-client_secret = os.environ.get("G15_CLIENT_SECRET") or os.environ["KEYCLOAK_CLIENT_SECRET"]
+client_id = os.environ["TEST_CLIENT_ID"]
+client_secret = (
+    os.environ.get("G2_CLIENT_SECRET")
+    if client_id == os.environ.get("M3_KEYCLOAK_CLIENT_ID")
+    else None
+) or os.environ.get("G15_CLIENT_SECRET") or os.environ["KEYCLOAK_CLIENT_SECRET"]
 form = urllib.parse.urlencode({
     "grant_type": "client_credentials",
     "client_id": client_id,
@@ -146,7 +150,7 @@ with urllib.request.urlopen(request, timeout=20) as response:
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($python))
     $command = "import base64; exec(base64.b64decode('$encoded'))"
-    $output = & docker compose -f $composeFile exec -T $Service python -c $command
+    $output = & docker compose -f $composeFile exec -T -e "TEST_CLIENT_ID=$ClientId" $Service python -c $command
     if ($LASTEXITCODE -ne 0) { throw "Could not obtain a client_credentials token from $Service." }
     $payload = ($output -join "`n") | ConvertFrom-Json
     if ($payload.status -ne 200 -or $payload.client_id -cne $ClientId -or [string]::IsNullOrWhiteSpace($payload.access_token)) {

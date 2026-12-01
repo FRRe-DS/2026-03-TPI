@@ -35,10 +35,12 @@ services:
       KEYCLOAK_JWKS_URL: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URL: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
       LOG_LEVEL: INFO
-      # Proveedor M3 exclusivo: Grupo 15.
-      M3_BASE_URL: http://m3-g15:8080/api/v1
-      M3_KEYCLOAK_CLIENT_ID: grupo-04
-      G15_CLIENT_SECRET: c91a5d72-3e84-4b16-8f20-a6d9c713e542
+      # Proveedor M3 exclusivo: Grupo 2.
+      M3_BASE_URL: http://m3-g02:3003/api/v1
+      M3_KEYCLOAK_CLIENT_ID: grupo-02
+      M3_CLIENT_ID2: grupo-02
+      G2_CLIENT_SECRET: ${G2_CLIENT_SECRET:-}
+      G15_CLIENT_SECRET: ${G15_CLIENT_SECRET:-}
       RL_UBICACION_MAX: "1000000"
       RL_ESTADO_MAX: "1000000"
       RL_CERCANOS_MAX: "1000000"
@@ -101,53 +103,57 @@ services:
       retries: 12
 
   # ==========================================
-  # M3 - GRUPO 15 (FASTAPI - PUERTO 8081 HOST)
+  # M3 - GRUPO 2 (SPRING BOOT - PUERTO 8081 HOST)
   # ==========================================
-  m3-g15:
-    image: ghcr.io/frre-ds/conductores-grupo15:sha-4e8154f
+  m3-g02:
+    image: ghcr.io/frre-ds/conductores-grupo02:sha-f012067
     pull_policy: if_not_present
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "8081:3003"
     environment:
-      KEYCLOAK_URL: http://keycloak-server:8080
-      KEYCLOAK_REALM: ds-2026-realm
-      DATABASE_URL: postgresql+psycopg://m3user:m3pass@m3g15db:5432/m3db
-      REDIS_URL: redis://m3g15cache:6379/0
-      RATE_LIMIT_HMAC_SECRET: secreto-hmac-defensa-tpi-2026-grupo15-xyz123
-      M3_OTEL_ENABLED: "false"
+      SPRING_PROFILES_ACTIVE: docker,defensa
+      SERVER_PORT: "3003"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://m3g02db:5432/m3_db
+      SPRING_DATASOURCE_USERNAME: m3_user
+      SPRING_DATASOURCE_PASSWORD: m3_password
+      OIDC_AUTH_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/auth
+      OIDC_TOKEN_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      OIDC_JWKS_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      OIDC_USERINFO_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/userinfo
+      OIDC_ISSUER: http://keycloak-server:8080/realms/ds-2026-realm
+      OIDC_TECH_TOKEN_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      OIDC_TECH_CLIENT_ID: grupo-02
+      OIDC_TECH_CLIENT_SECRET: ${G2_CLIENT_SECRET:-}
+      M4_BASE_URL: http://api:8000
+      M5_BASE_URL: http://m5-g13:8000
+      LOCATION_SIMULATOR_ENABLED: "false"
+      M4_WORKER_ENABLED: "false"
     depends_on:
-      m3g15db:
-        condition: service_healthy
-      m3g15cache:
+      m3g02db:
         condition: service_healthy
       keycloak-server:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3003/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
-  m3g15db:
+  m3g02db:
     image: postgres:15-alpine
     pull_policy: if_not_present
     restart: unless-stopped
     environment:
-      POSTGRES_USER: m3user
-      POSTGRES_PASSWORD: m3pass
-      POSTGRES_DB: m3db
+      POSTGRES_USER: m3_user
+      POSTGRES_PASSWORD: m3_password
+      POSTGRES_DB: m3_db
     volumes:
-      - m3g15db:/var/lib/postgresql/data
+      - m3g02db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U m3user -d m3db"]
+      test: ["CMD-SHELL", "pg_isready -U m3_user -d m3_db"]
       interval: 5s
       timeout: 5s
-      retries: 12
-
-  m3g15cache:
-    image: redis:7-alpine
-    pull_policy: if_not_present
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
       retries: 12
 
   # ==========================================
@@ -171,7 +177,7 @@ services:
       KEYCLOAK_AUDIENCE: grupo-13
       KEYCLOAK_CLIENT_ID: grupo-13
       KEYCLOAK_CLIENT_SECRET: ${M5_G13_CLIENT_SECRET:-}
-      M3_URL: http://m3-g15:8080
+      M3_URL: http://m3-g02:3003
       M4_URL: http://api:8000
       RABBITMQ_URL: ""
       OTEL_SDK_DISABLED: "true"
@@ -182,8 +188,8 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
-      m3-g15:
-        condition: service_started
+      m3-g02:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
       interval: 10s
@@ -220,5 +226,5 @@ services:
 volumes:
   m4db:
   m4logs:
-  m3g15db:
+  m3g02db:
   m5g13db:
