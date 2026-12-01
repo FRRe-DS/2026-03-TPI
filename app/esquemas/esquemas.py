@@ -124,7 +124,7 @@ class QueryCercanos(BaseModel):
     origen_latitud: float = Field(...,ge=-90,le=90)
     origen_longitud: float = Field(...,ge=-180,le=180)
     tipo_vehiculo: VehiculosSoportados = Field(description="solo n posibles datos en mayusculas definidas en la enumeracion")
-    radio_km: float = Field(default=5.0, gt=0, description="Radio inicial de búsqueda en kilómetros")
+    
     limite: Optional[int] = Field(default=20, ge=1, le=100, description="cantidad maxima de candidatos devueltos")
 
 class Candidatos(BaseModel):
