@@ -31,7 +31,7 @@ def guardar_respuesta_idempotente(idempotency_key: str,body_hashin:str,status_co
 
 async def verificar_idempotencia(request: Request) -> tuple[str, str]:
     trace_id = getattr(request.state, "request_id")
-    idempotency_key = request.headers.get("Idempotency-Key") or request.headers.get("idempotencyKey")
+    idempotency_key = request.headers.get("idempotencyKey") or request.headers.get("Idempotency-Key")
     if not idempotency_key:
         logger.warning("[trace_id=%s]|Falta header Idempotency-Key", trace_id)
         raise FaltaHeaderIdempotencia()

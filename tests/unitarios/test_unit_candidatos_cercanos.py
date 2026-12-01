@@ -294,6 +294,27 @@ def test_buscar_expande_a_6_5_km_y_se_detiene_en_el_primer_radio_valido(servicio
     )
 
 
+def test_buscar_usa_radio_km_solicitado_como_radio_inicial(servicio):
+    preparar_busqueda(
+        servicio,
+        [ubicacion(CONDUCTOR_1, 0.05)],
+        {str(CONDUCTOR_1): Mock(connected=True, available=True)},
+    )
+
+    resultado, _, _ = ejecutar_busqueda(
+        servicio,
+        QueryCercanos(
+            origen_latitud=0.0,
+            origen_longitud=0.0,
+            tipo_vehiculo=VehiculosSoportados.AUTO,
+            radio_km=6.0,
+        ),
+    )
+
+    assert resultado.radio_aplicado_km == 6.0
+    assert [c.conductor_id for c in resultado.conductores] == [CONDUCTOR_1]
+
+
 def test_buscar_ordena_calcula_eta_y_aplica_limite(servicio):
     ids = [CONDUCTOR_1, CONDUCTOR_2, CONDUCTOR_3]
     preparar_busqueda(

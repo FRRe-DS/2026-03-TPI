@@ -168,8 +168,10 @@ class CandidatosCercanos:
                 continue
         
         candidatos_finales: List[Candidatos] = []
-        # radio_aplicado por defecto el maximo si es que no encuentra absolutamente nada
-        radio_aplicado = RADIOS_PROGRESIVOS[-1]
+        radios_busqueda = [query.radio_km] + [
+            radio for radio in RADIOS_PROGRESIVOS if radio > query.radio_km
+        ]
+        radio_aplicado = radios_busqueda[-1]
         #preparamos headers y variables de timeout para consumir M3
         timeout = httpx.Timeout(M3_TIMEOUT_SECONDS)
         headers = _construir_headers_m3()
@@ -188,7 +190,7 @@ class CandidatosCercanos:
         with httpx.Client(base_url=M3_BASE_URL, headers=headers, timeout=timeout) as m3_client:
             # pedimos el lote de conductores válidos UNA sola vez antes del bucle de radios
             ids_validos_m3 = _obtener_ids_candidatos_validos_m3(client=m3_client,tipo_vehiculo_requerido=query.tipo_vehiculo,trace_id=trace_id,)
-            for radio_km in RADIOS_PROGRESIVOS:
+            for radio_km in radios_busqueda:
                 candidatos_radio: List[Candidatos] = []
 
                 #iteramos sobre las ubicaciones ya ordenadas por distancia

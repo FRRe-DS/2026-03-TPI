@@ -50,21 +50,22 @@ class ConsultaGeocodificacion(BaseModel):
     model_config = ConfigDict(extra="forbid") #debido a que el contrato las propiedades adicionales es false
     direccion: str = Field(..., min_length=1, max_length=300, description="Calle y altura")
     localidad: Optional[str] = Field(default=None, max_length=120)
-    pais: str = Field(..., min_length=2, max_length=2, description="Código ISO de país de 2 letras (ej. ar)")
+    pais: str = Field(..., min_length=2, max_length=2, description="Código ISO de país de 2 letras (ej. AR)")
 
-    @field_validator('direccion', 'localidad', 'pais')
+    @field_validator('direccion', 'localidad')
     @classmethod
-    def validar_textos_no_vacios(cls, v: str) -> str:
-        # v ya es un string garantizado por Pydantic. 
-        # Verificamos que no esté vacío tras quitarle espacios a los costados.
-        if not v.strip():
+    def normalizar_textos(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        texto = v.strip().casefold()
+        if not texto:
             raise ValueError("El campo no puede estar vacío o contener solo espacios en blanco.")
-        return v.strip()
+        return texto
     
     @field_validator('pais')
     @classmethod
     def validar_codigo_pais(cls, v: str) -> str:
-        v_limpio = v.strip().lower()
+        v_limpio = v.strip().upper()
         
         if len(v_limpio) != 2:
             raise ValueError("El código de país debe tener exactamente 2 caracteres (estándar ISO alfa-2).")
@@ -123,6 +124,7 @@ class QueryCercanos(BaseModel):
     origen_latitud: float = Field(...,ge=-90,le=90)
     origen_longitud: float = Field(...,ge=-180,le=180)
     tipo_vehiculo: VehiculosSoportados = Field(description="solo n posibles datos en mayusculas definidas en la enumeracion")
+    radio_km: float = Field(default=5.0, gt=0, description="Radio inicial de búsqueda en kilómetros")
     limite: Optional[int] = Field(default=20, ge=1, le=100, description="cantidad maxima de candidatos devueltos")
 
 class Candidatos(BaseModel):

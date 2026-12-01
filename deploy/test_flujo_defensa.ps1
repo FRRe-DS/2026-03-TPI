@@ -416,6 +416,9 @@ function Invoke-Nearby {
     $response = Invoke-TimedRequest -Label $Label -Method 'GET' -Uri $uri `
         -Headers @{ Authorization = "Bearer $Token" }
     $json = Convert-ResponseJson $response
+    if ([double]$json.radio_aplicado_km -ne 5.0) {
+        throw "$Label used radio $($json.radio_aplicado_km) km without a radio_km query parameter; expected the 5 km base."
+    }
     $ids = @($json.conductores | ForEach-Object { [string]$_.conductor_id })
     if ($ids.Count -ne $ExpectedIds.Count -or (($ids -join ',') -cne ($ExpectedIds -join ','))) {
         throw "$Label returned conductor IDs [$($ids -join ',')], expected [$($ExpectedIds -join ',')]."
@@ -476,7 +479,7 @@ function Invoke-Reservation {
         -Uri "$m4BaseUrl/api/v1/conductores/$conductorPrincipal/reserva" `
         -Headers @{
             Authorization = "Bearer $script:Group04Token"
-            'Idempotency-Key' = $IdempotencyKey
+            idempotencyKey = $IdempotencyKey
         } -Body $BodyJson -ExpectedStatus $ExpectedStatus
 }
 
@@ -484,6 +487,27 @@ try {
     [Console]::WriteLine('Paso 1 - Salud, autenticacion y tokens')
     Invoke-TimedRequest -Label 'M4 /health/ready' -Method 'GET' -Uri "$m4BaseUrl/health/ready" | Out-Null
     Invoke-TimedRequest -Label 'M5 /health/ready' -Method 'GET' -Uri "$m5BaseUrl/health/ready" | Out-Null
+    $m4OpenApiResponse = Invoke-TimedRequest -Label 'M4 /openapi.json' -Method 'GET' -Uri "$m4BaseUrl/openapi.json"
+    $m4OpenApi = Convert-ResponseJson $m4OpenApiResponse
+    $reservationPath = $m4OpenApi.paths.PSObject.Properties['/api/v1/conductores/{conductor_id}/reserva']
+    $reservationParameters = @($reservationPath.Value.post.parameters)
+    $idempotencyParameter = $reservationParameters |
+        Where-Object { $_.name -ceq 'idempotencyKey' -and $_.in -ceq 'header' } |
+        Select-Object -First 1
+    if (-not $idempotencyParameter -or -not $idempotencyParameter.required) {
+        throw 'M4 OpenAPI does not expose the required idempotencyKey header contract.'
+    }
+
+    $nearbyPath = $m4OpenApi.paths.PSObject.Properties['/api/v1/conductores/cercanos']
+    $nearbyParameters = @($nearbyPath.Value.get.parameters)
+    $radioParameter = $nearbyParameters |
+        Where-Object { $_.name -ceq 'radio_km' -and $_.in -ceq 'query' } |
+        Select-Object -First 1
+    if (-not $radioParameter -or $radioParameter.required -or
+        [double]$radioParameter.schema.default -ne 5.0) {
+        throw 'M4 OpenAPI does not expose radio_km as optional with default 5 km.'
+    }
+
     $m5OpenApiResponse = Invoke-TimedRequest -Label 'M5 /openapi.json' -Method 'GET' -Uri "$m5BaseUrl/openapi.json"
     $m5OpenApi = Convert-ResponseJson $m5OpenApiResponse
     $estimateOperation = $m5OpenApi.paths.PSObject.Properties['/api/v1/solicitudes/estimacion']

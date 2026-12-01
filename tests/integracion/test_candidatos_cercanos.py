@@ -42,6 +42,16 @@ def test_sin_token_responde_401_problem_details(cliente_sin_token, validar_jwt_r
     assert_problema(respuesta, 401, "NO_AUTENTICADO")
 
 
+def test_openapi_radio_km_es_opcional_con_default_5(cliente_test):
+    openapi = cliente_test.get("/openapi.json").json()
+    parametros = openapi["paths"][URL]["get"]["parameters"]
+    radio = next(parametro for parametro in parametros if parametro["name"] == "radio_km")
+
+    assert radio["in"] == "query"
+    assert radio["required"] is False
+    assert radio["schema"]["default"] == 5.0
+
+
 def test_token_sin_roles_responde_403_problem_details(cliente_test):
     respuesta = cliente_test.get(
         URL,
