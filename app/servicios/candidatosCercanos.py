@@ -19,7 +19,7 @@ RADIOS_PROGRESIVOS = [5.0, 6.5, 8.0, 9.5]
 
 M3_BASE_URL = os.getenv("M3_BASE_URL", "http://localhost:8080/api/v1").rstrip("/")
 M3_TIMEOUT_SECONDS = float(os.getenv("M3_TIMEOUT_SECONDS", "2.5"))
-KEYCLOAK_TOKEN_URL = os.getenv("KEYCLOAK_TOKEN_URL","http://localhost:8080/realms/ds-2026-realm/protocol/openid-connect/token",).strip()
+KEYCLOAK_TOKEN_URL = os.getenv("KEYCLOAK_TOKEN_URL","http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token",).strip()
 M3_CLIENT_ID_ACTUAL = os.getenv("M3_KEYCLOAK_CLIENT_ID", "").strip()
 if M3_CLIENT_ID_ACTUAL:
     if M3_CLIENT_ID_ACTUAL == os.getenv("M3_CLIENT_ID2","").strip():
