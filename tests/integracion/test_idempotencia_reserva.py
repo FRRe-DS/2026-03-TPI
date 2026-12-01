@@ -13,7 +13,7 @@ def test_reserva_repite_resultado_y_rechaza_body_distinto(cliente_test):
         "estado_temporal": "RESERVADO",
         "solicitud_id": str(solicitud_id),
     }
-    headers = {"Idempotency-Key": clave}
+    headers = {"idempotencyKey": clave}
 
     try:
         primera = cliente_test.post(url, json=body, headers=headers)
@@ -38,3 +38,17 @@ def test_reserva_repite_resultado_y_rechaza_body_distinto(cliente_test):
     finally:
         cache.delete(f"idempotency:{clave}")
         CacheResTemp.delete(str(conductor_id))
+
+
+def test_openapi_expone_idempotency_key_como_header_requerido(cliente_test):
+    openapi = cliente_test.get("/openapi.json").json()
+    parametros = openapi["paths"][
+        "/api/v1/conductores/{conductor_id}/reserva"
+    ]["post"]["parameters"]
+    idempotency_key = next(
+        parametro for parametro in parametros if parametro["name"] == "idempotencyKey"
+    )
+
+    assert idempotency_key["in"] == "header"
+    assert idempotency_key["required"] is True
+    assert idempotency_key["description"] == "Clave única de idempotencia"

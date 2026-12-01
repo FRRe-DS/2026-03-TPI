@@ -10,7 +10,7 @@ Y codigo autoejecutable segun decoradores, los cuales responden a los endpoints 
 import logging
 from app.db.database_config import engine, Base #se importan para crear las tablas en la base de datos, y para poder realizar consultas a la bd
 from app.modelos import db_models #se importa models para que se ejecute el codigo de models.py y se creen las tablas en la base de datos
-from fastapi import FastAPI, Request, APIRouter, Depends, status, Response, Query
+from fastapi import FastAPI, Request, APIRouter, Depends, status, Response, Query, Header
 from uuid import UUID
 from app.db.cache_config import cache
 from sqlalchemy import text
@@ -109,6 +109,7 @@ def RealizarCalculosEstimados(
     dependencies=[Depends(verificar_roles("solicitud-be")),Depends(verificar_rate_limit("reservar_conductor")),]
     ,description="Reservar temporalmente o informar el resultado de la oferta")
 async def RealizarReserva(conductor_id: UUID,datos: CambioReservaTemporal,response: Response,request:Request,
+    idempotencyKey: str = Header(..., alias="idempotencyKey", description="Clave única de idempotencia"),
     idempotencia_ctx: tuple[str, str]= Depends(verificar_idempotencia)):
     resultado, es_nueva_reserva = ReservaService.cambiar_reserva(conductor_id, datos,trace_id = getattr(request.state, "request_id"))
     # Si se creó la reserva temporal devolvemos 201; si se actualizó devolvemos 200
@@ -117,8 +118,8 @@ async def RealizarReserva(conductor_id: UUID,datos: CambioReservaTemporal,respon
     else:
         response.status_code = status.HTTP_200_OK
     bodyJson=resultado.model_dump(mode="json")
-    idempotency_key,bhash = idempotencia_ctx
-    guardar_respuesta_idempotente(idempotency_key,bhash,response.status_code,body_dict=bodyJson,)
+    _, body_hash = idempotencia_ctx
+    guardar_respuesta_idempotente(idempotencyKey,body_hash,response.status_code,body_dict=bodyJson,)
     return resultado
 
 @ruta4.get("/conductores/cercanos", response_model=ResultadoBusquedaConductores,
@@ -132,6 +133,7 @@ def BuscarConductoresCercanos(
     origen_latitud: float = Query(..., ge=-90, le=90),
     origen_longitud: float = Query(..., ge=-180, le=180),
     tipo_vehiculo: VehiculosSoportados = Query(...),
+    radio_km: float = Query(default=5.0, gt=0, description="Radio inicial de búsqueda en kilómetros"),
     limite: int | None = Query(default=20, ge=1, le=100),
 ):
     # Contrato exige Cache-Control: no-store (respuesta contiene coordenadas/ubicación)
@@ -139,6 +141,7 @@ def BuscarConductoresCercanos(
     query=QueryCercanos(origen_latitud=origen_latitud,
                         origen_longitud=origen_longitud,
                         tipo_vehiculo=tipo_vehiculo,
+                        radio_km=radio_km,
                         limite=limite,)
     logger.info("[trace_id=%s]|Consulta conductores cercanos|tipo_vehiculo=%s|limite=%s",request.state.request_id,query.tipo_vehiculo,query.limite,)
     resultado = CandidatosCercanos.buscar(query,trace_id=request.state.request_id)

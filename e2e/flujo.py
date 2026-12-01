@@ -1,4 +1,4 @@
-"""Prueba de punta a punta de M4 contra el ambiente levantado (API, bases, Keycloak y M3).
+﻿"""Prueba de punta a punta de M4 contra el ambiente levantado (API, bases, Keycloak y M3).
 
 Uso: python e2e/flujo.py --realm keycloak/realm-config/ds-2026-realm.json
 Solo usa la biblioteca estandar de Python. Termina con codigo 1 si algo falla.
@@ -100,7 +100,7 @@ def main():
     def reservar(id_solicitud, estado):
         return llamar("POST", f"{base}/reserva", token_solicitud,
                       {"solicitud_id": id_solicitud, "estado_temporal": estado},
-                      {"Idempotency-Key": str(uuid.uuid4())})
+                      {"idempotencyKey": str(uuid.uuid4())})
 
     codigo, texto = reservar(solicitud, "RESERVADO")
     comprobar("reservar", codigo == 201, codigo, texto)
@@ -126,3 +126,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -62,9 +62,9 @@ def test_textos_requeridos_no_vacios(campo, valor):
 
 def test_localidad_opcional_y_normalizacion():
     consulta = e.ConsultaGeocodificacion(
-        direccion=' Plaza ', localidad=' Resistencia ', pais='AR')
+        direccion=' French 414 ', localidad=' Resistencia ', pais='ar')
     assert (consulta.direccion, consulta.localidad, consulta.pais) == (
-        'Plaza', 'Resistencia', 'ar')
+        'french 414', 'resistencia', 'AR')
     assert e.ConsultaGeocodificacion(direccion='Plaza', pais='AR').localidad is None
 
 

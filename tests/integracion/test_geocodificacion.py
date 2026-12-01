@@ -1,5 +1,6 @@
 from unittest.mock import patch
 from app.esquemas.esquemas import ConsultaGeocodificacion
+from app.errores.exceptionsSemanticos import DependenciaNoDisponible
 
 # Simulamos el resolver para no pegarle a Geopy ni depender del JSON local
 @patch("app.servicios.cadenaDeProveedores.AdaptadorEncadenado.resolver")
@@ -48,3 +49,22 @@ def test_geocodificacion_falla_validacion_422(cliente_test):
     assert problema["invalid_params"]
     assert response.headers["content-type"] == "application/problem+json"
     assert response.headers["x-request-id"]
+
+
+def test_geocodificacion_sin_proveedor_externo_usa_fallback_local(cliente_test):
+    from app.main import adaptadorJerarquico
+
+    body = {
+        "direccion": "french 414",
+        "localidad": "resistencia",
+        "pais": "ar",
+    }
+    with patch.object(
+        adaptadorJerarquico.proveedorExt,
+        "buscar",
+        side_effect=DependenciaNoDisponible(),
+    ):
+        response = cliente_test.post("/api/v1/geocodificaciones", json=body)
+
+    assert response.status_code == 200
+    assert response.json() == {"coincidencias": []}

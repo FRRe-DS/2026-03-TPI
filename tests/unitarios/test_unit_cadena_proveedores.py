@@ -6,7 +6,7 @@ from geopy.exc import GeocoderTimedOut, GeopyError
 
 from app.esquemas.esquemas import ConsultaGeocodificacion
 from app.errores.exceptionsSemanticos import DependenciaNoDisponible, TiempoAgotado
-from app.servicios.cadenaDeProveedores import AdaptadorEncadenado
+from app.servicios.cadenaDeProveedores import AdaptadorEncadenado, BalanceadorExternoGeocodif
 from app.servicios.geocodif_diccionario import Dicc_geocodif
 from app.servicios.geocodif_Geopy import ProovedorGeoRef_Geopy
 
@@ -37,11 +37,13 @@ def test_fallback_y_ambos_vacios(cadena, local, externo):
     cadena.proveedorExt.buscar.assert_called_once_with(CONSULTA, TRACE_ID)
 
 
-def test_error_externo_es_de_negocio(cadena):
-    cadena.proveedorLocal.buscar.return_value = {'coincidencias': []}
-    cadena.proveedorExt.buscar.side_effect = DependenciaNoDisponible()
-    with pytest.raises(DependenciaNoDisponible):
-        cadena.resolver(CONSULTA, trace_id=TRACE_ID)
+@pytest.mark.parametrize('error', [DependenciaNoDisponible(), TiempoAgotado()])
+def test_error_externo_devuelve_fallback_local(cadena, error):
+    fallback_local = {'coincidencias': []}
+    cadena.proveedorLocal.buscar.return_value = fallback_local
+    cadena.proveedorExt.buscar.side_effect = error
+
+    assert cadena.resolver(CONSULTA, trace_id=TRACE_ID) is fallback_local
 
 
 def test_fallback_si_local_falla(cadena):
@@ -49,6 +51,55 @@ def test_fallback_si_local_falla(cadena):
     cadena.proveedorExt.buscar.return_value = {'coincidencias': [COINCIDENCIA]}
     assert cadena.resolver(CONSULTA, trace_id=TRACE_ID) == {'coincidencias': [COINCIDENCIA]}
     cadena.proveedorExt.buscar.assert_called_once_with(CONSULTA, TRACE_ID)
+
+
+def test_balanceador_pasa_trace_id_al_proveedor():
+    proveedor = Mock()
+    balanceador = BalanceadorExternoGeocodif([proveedor])
+
+    balanceador.buscar(CONSULTA, TRACE_ID)
+
+    proveedor.buscar.assert_called_once_with(CONSULTA, TRACE_ID)
+
+
+def test_balanceador_intenta_el_siguiente_proveedor_si_el_primero_falla():
+    proveedor_offline = Mock()
+    proveedor_offline.buscar.side_effect = DependenciaNoDisponible()
+    proveedor_disponible = Mock()
+    resultado = {'coincidencias': [COINCIDENCIA]}
+    proveedor_disponible.buscar.return_value = resultado
+    balanceador = BalanceadorExternoGeocodif(
+        [proveedor_offline, proveedor_disponible]
+    )
+
+    assert balanceador.buscar(CONSULTA, TRACE_ID) is resultado
+    proveedor_offline.buscar.assert_called_once_with(CONSULTA, TRACE_ID)
+    proveedor_disponible.buscar.assert_called_once_with(CONSULTA, TRACE_ID)
+
+
+def test_cadena_real_propaga_trace_y_devuelve_catalogo_en_modo_offline():
+    body = ConsultaGeocodificacion(
+        direccion='French 414',
+        localidad='Resistencia',
+        pais='ar',
+    )
+    geopy_offline = Mock()
+    geopy_offline.buscar.side_effect = DependenciaNoDisponible()
+    photon_offline = Mock()
+    photon_offline.buscar.side_effect = TiempoAgotado()
+    catalogo = Dicc_geocodif()
+    catalogo.ubicaciones_conocidas = {'nea': []}
+    balanceador = BalanceadorExternoGeocodif([geopy_offline, photon_offline])
+    cadena = AdaptadorEncadenado(
+        proveedor_local=catalogo,
+        proveedor_ext=balanceador,
+    )
+
+    resultado = cadena.resolver(body, trace_id=TRACE_ID)
+
+    assert resultado == {'coincidencias': []}
+    geopy_offline.buscar.assert_called_once_with(body, TRACE_ID)
+    photon_offline.buscar.assert_called_once_with(body, TRACE_ID)
 
 
 @pytest.mark.parametrize('existe,contenido,esperado', [
@@ -101,7 +152,7 @@ def test_mapeo_geopy_y_parametros(geopy, importance, esperado):
     proveedor.servicioExt.geocode.return_value = [SimpleNamespace(
         latitude=-27.4, longitude=-59, address='Plaza', raw={'importance': importance})]
     assert proveedor.buscar(CONSULTA, TRACE_ID) == {'coincidencias': [{**COINCIDENCIA, 'confianza': esperado}]}
-    proveedor.servicioExt.geocode.assert_called_once_with('Plaza, Resistencia',
+    proveedor.servicioExt.geocode.assert_called_once_with('plaza, resistencia',
         viewbox=[(-27.2, -59.5), (-28.5, -58.7)], bounded=True,
         country_codes='ar', exactly_one=False, timeout=5)
     dormir.assert_not_called()

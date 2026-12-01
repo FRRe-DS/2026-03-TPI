@@ -58,7 +58,7 @@ class ProovedorGeoRef_Geopy(GeoProveedor):
             # exactly_one=False habilita la obtención de una lista con múltiples coincidencias
             try:
                 ubicaciones = self.servicioExt.geocode(restricciones,viewbox=cuadrante_busqueda,bounded=True,
-                    country_codes=body.pais,exactly_one=False,timeout=5) 
+                    country_codes=body.pais.lower(),exactly_one=False,timeout=5)
                 self._ultimo_tiempo_consulta = time.time()
                 # Si el servidor público no encuentra coincidencias, retornamos lista vacía
                 if not ubicaciones:

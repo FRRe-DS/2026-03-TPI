@@ -1,0 +1,230 @@
+name: defensa-tpi
+
+services:
+  # ==========================================
+  # M1 - KEYCLOAK COMÚN (CÁTEDRA)
+  # ==========================================
+  keycloak-server:
+    image: ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:sha-9f66244
+    pull_policy: if_not_present
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # ==========================================
+  # M4 - GRUPO 03 (UBICACIÓN Y DISPONIBILIDAD)
+  # ==========================================
+  api:
+    image: ghcr.io/frre-ds/m4-g03:latest
+    pull_policy: if_not_present
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://m4user:m4pass@m4db:5432/m4db
+      REDIS_HOST: m4cache
+      REDIS_PORT: "6379"
+      KEYCLOAK_JWKS_URL: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URL: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      LOG_LEVEL: INFO
+      # Proveedor M3 exclusivo: Grupo 2.
+      M3_BASE_URL: http://m3-g02:3003/api/v1
+      M3_KEYCLOAK_CLIENT_ID: grupo-02
+      M3_CLIENT_ID2: grupo-02
+      G2_CLIENT_SECRET: ${G2_CLIENT_SECRET:-}
+      G15_CLIENT_SECRET: ${G15_CLIENT_SECRET:-}
+      RL_UBICACION_MAX: "1000000"
+      RL_ESTADO_MAX: "1000000"
+      RL_CERCANOS_MAX: "1000000"
+      RL_RESERVA_MAX: "1000000"
+      RL_ESTIMACION_MAX: "1000000"
+      RL_GEOCODIF_MAX: "1000000"
+      OTEL_SDK_DISABLED: "true"
+      LOG_DIR: /var/log/m4
+    volumes:
+      - m4logs:/var/log/m4
+    depends_on:
+      m4db:
+        condition: service_healthy
+      m4cache:
+        condition: service_healthy
+      keycloak-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    image: ghcr.io/frre-ds/m4-g03-front:latest
+    pull_policy: if_not_present
+    restart: unless-stopped
+    ports:
+      - "3002:8080"
+    environment:
+      API_UPSTREAM: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  m4db:
+    image: postgres:15-alpine
+    pull_policy: if_not_present
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: m4user
+      POSTGRES_PASSWORD: m4pass
+      POSTGRES_DB: m4db
+    volumes:
+      - m4db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U m4user -d m4db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  m4cache:
+    image: redis:7-alpine
+    pull_policy: if_not_present
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # ==========================================
+  # M3 - GRUPO 2 (SPRING BOOT - PUERTO 8081 HOST)
+  # ==========================================
+  m3-g02:
+    image: ghcr.io/frre-ds/conductores-grupo02:sha-f012067
+    pull_policy: if_not_present
+    restart: unless-stopped
+    ports:
+      - "8081:3003"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,defensa
+      SERVER_PORT: "3003"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://m3g02db:5432/m3_db
+      SPRING_DATASOURCE_USERNAME: m3_user
+      SPRING_DATASOURCE_PASSWORD: m3_password
+      OIDC_AUTH_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/auth
+      OIDC_TOKEN_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      OIDC_JWKS_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      OIDC_USERINFO_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/userinfo
+      OIDC_ISSUER: http://keycloak-server:8080/realms/ds-2026-realm
+      OIDC_TECH_TOKEN_URI: http://keycloak-server:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      OIDC_TECH_CLIENT_ID: grupo-02
+      OIDC_TECH_CLIENT_SECRET: ${G2_CLIENT_SECRET:-}
+      M4_BASE_URL: http://api:8000
+      M5_BASE_URL: http://m5-g13:8000
+      LOCATION_SIMULATOR_ENABLED: "false"
+      M4_WORKER_ENABLED: "false"
+    depends_on:
+      m3g02db:
+        condition: service_healthy
+      keycloak-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3003/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  m3g02db:
+    image: postgres:15-alpine
+    pull_policy: if_not_present
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: m3_user
+      POSTGRES_PASSWORD: m3_password
+      POSTGRES_DB: m3_db
+    volumes:
+      - m3g02db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U m3_user -d m3_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # ==========================================
+  # M5 - GRUPO 13 (SOLICITUD Y DESPACHO)
+  # ==========================================
+  m5-g13:
+    image: ghcr.io/frre-ds/2026-13-tpi:latest
+    pull_policy: if_not_present
+    restart: unless-stopped
+    ports:
+      - "8013:8000"
+    environment:
+      MYSQL_HOST: m5g13db
+      MYSQL_PORT: "3306"
+      MYSQL_USER: m5_user
+      MYSQL_PASSWORD: m5_local_password
+      MYSQL_DATABASE: m5_db
+      REDIS_HOST: m5g13cache
+      REDIS_PORT: "6379"
+      KEYCLOAK_ISSUER: http://keycloak-server:8080/realms/ds-2026-realm
+      KEYCLOAK_AUDIENCE: grupo-13
+      KEYCLOAK_CLIENT_ID: grupo-13
+      KEYCLOAK_CLIENT_SECRET: ${M5_G13_CLIENT_SECRET:-}
+      M3_URL: http://m3-g02:3003
+      M4_URL: http://api:8000
+      RABBITMQ_URL: ""
+      OTEL_SDK_DISABLED: "true"
+    depends_on:
+      m5g13db:
+        condition: service_healthy
+      m5g13cache:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      m3-g02:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  m5g13db:
+    image: mysql:8.4
+    pull_policy: if_not_present
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: m5_local_root_password
+      MYSQL_DATABASE: m5_db
+      MYSQL_USER: m5_user
+      MYSQL_PASSWORD: m5_local_password
+    volumes:
+      - m5g13db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  m5g13cache:
+    image: redis:7-alpine
+    pull_policy: if_not_present
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  m4db:
+  m4logs:
+  m3g02db:
+  m5g13db:
