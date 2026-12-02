@@ -1,4 +1,4 @@
-# 📚 Documentación Completa del Proyecto - Sistema de Gestión de Stock
+# 📚 Documentación Completa del Proyecto - Ubicación y Disponibilidad
 
 ## Índice
 1. [Introducción](#1-introducción)
